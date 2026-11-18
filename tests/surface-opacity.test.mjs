@@ -22,9 +22,138 @@ const readThemePreference=()=>preferences.theme,changeTheme=async()=>{};
 ${source.slice(apiStart,apiEnd)}
 ${source.slice(resetStart,resetEnd)}
 };
-return {api,normalize,windowSurfaceOpacity,stats:()=>({saves})};
+return {api,normalize,windowSurfaceOpacity,composerSceneLayers,composerCutoutInset,composerBackdropFilter,stats:()=>({saves})};
 `);
 const model=initial=>factory([],initial||{});
+
+test('liquid surface defaults and reset use 50% while explicit saved alpha and scene stay independent',()=>{
+  const {api}=model();
+  assert.equal(api.get().opacity,.5);assert.equal(api.get().liquidOpacity,.5);
+  assert.equal(api.getDefault('opacity'),.5);assert.equal(api.get().conversationOpacity,.5);
+  for(const opacity of [0,.23,.8,1]){
+    const saved=model({glass:'liquid',opacity}).api;
+    assert.equal(saved.get().opacity,opacity);
+    saved.set({glass:'frosted'});saved.set({glass:'liquid'});
+    assert.equal(saved.get().opacity,opacity);
+    saved.resetSetting('opacity');assert.equal(saved.get().opacity,.5);
+  }
+});
+
+test('input material and each alpha persist independently of main/right materials and scene alpha',()=>{
+  const {api}=model();
+  assert.equal(api.get().composerGlass,'liquid');
+  api.set({composerOpacity:.27});api.set({composerGlass:'frosted'});
+  assert.equal(api.get().composerOpacity,.8);
+  api.set({composerOpacity:.61});
+  for(const glass of ['off','liquid','frosted']){
+    api.set({glass,rightLinked:false,rightGlass:glass,conversationOpacity:.93,opacity:.12});
+    assert.equal(api.get().composerGlass,'frosted');assert.equal(api.get().composerOpacity,.61);
+  }
+  const restored=model(JSON.parse(JSON.stringify(api.get()))).api;
+  for(const [composerGlass,alpha] of [['liquid',.27],['frosted',.61],['liquid',.27]]){
+    restored.set({composerGlass});assert.equal(restored.get().composerOpacity,alpha);
+  }
+  restored.set({composerGlass:'frosted',composerOpacity:0});
+  restored.set({composerGlass:'liquid',composerOpacity:1});
+  restored.set({composerGlass:'frosted'});assert.equal(restored.get().composerOpacity,0);
+  restored.set({composerGlass:'liquid'});assert.equal(restored.get().composerOpacity,1);
+});
+
+test('legacy input keeps its material and alpha and new resets target only the active material',async()=>{
+  for(const glass of ['liquid','frosted']) for(const composerOpacity of [0,.37,.8,1]){
+    const {api}=model({glass,composerOpacity});
+    assert.equal(api.get().composerGlass,glass);assert.equal(api.get().composerOpacity,composerOpacity);
+  }
+  const {api}=model();
+  api.set({composerOpacity:.2});api.set({composerGlass:'frosted',composerOpacity:.4});
+  api.resetSetting('composerOpacity');assert.equal(api.get().composerOpacity,.8);
+  api.set({composerGlass:'liquid'});assert.equal(api.get().composerOpacity,.2);
+  for(const invalid of [NaN,Infinity,'0.1',null,undefined]){
+    api.set({composerOpacity:invalid});assert.equal(api.get().composerOpacity,.2);
+  }
+  await api.reset();assert.equal(api.get().composerGlass,'liquid');
+  assert.equal(api.get().composerOpacity,.8);assert.equal(api.get().composerFrostOpacity,.8);
+});
+
+test('settings preview resolves the input material with its own readable diffusion and endpoints',()=>{
+  const panel=readFileSync(new URL('../source/settings-panel.js',import.meta.url),'utf8');
+  const helper=panel.slice(panel.indexOf('function saoPreviewSurface('),panel.indexOf('function saoPreviewHoleMask('));
+  const preview=new Function(helper+';return saoPreviewSurface;')();
+  assert.ok(Math.abs(parseFloat(preview(.8,0,'liquid',true).filter.slice(5))-19.2)<1e-12);
+  assert.equal(preview(.8,0,'frosted',true).filter,'blur(25.6px)');
+  for(const material of ['liquid','frosted']) for(const alpha of [0,1]) assert.equal(preview(alpha,24,material,true).filter,'none');
+});
+
+test('font defaults use system fonts and preserve explicit local family choices',async()=>{
+  const panel=readFileSync(new URL('../source/settings-panel.js',import.meta.url),'utf8');
+  const helper=panel.slice(panel.indexOf('function saoFontFamily('),panel.indexOf('// Product preview'));
+  const stack=new Function(helper+';return saoFontFamily;')();
+  assert.equal(stack('system-ui'),'system-ui,sans-serif');
+  assert.equal(stack('Example Local Font'),'"Example Local Font",system-ui,sans-serif');
+  const {api}=model();assert.equal(api.get().fontFamily,'system-ui');
+  for(const fontFamily of ['方正兰亭圆_准','Example Local Font','思源黑体']){
+    const saved=model({fontFamily}).api;assert.equal(saved.get().fontFamily,fontFamily);
+    saved.resetSetting('fontFamily');assert.equal(saved.get().fontFamily,'system-ui');
+  }
+  api.set({fontFamily:'Example Local Font'});await api.reset();
+  assert.equal(api.get().fontFamily,'system-ui');
+});
+
+test('composer defaults and field/global resets use 20% transparency without overwriting saved alpha',async()=>{
+  const {api}=model();
+  assert.equal(api.get().composerOpacity,.8);
+  assert.equal(api.getDefault('composerOpacity'),.8);
+  for(const composerOpacity of [0,.37,.8,.9,1]){
+    const saved=model({composerOpacity}).api;
+    assert.equal(saved.get().composerOpacity,composerOpacity);
+    saved.set({componentOpacity:.43,conversationOpacity:.62});
+    saved.resetSetting('composerOpacity');
+    assert.equal(saved.get().composerOpacity,.8);
+    assert.equal(saved.get().componentOpacity,.43);
+    assert.equal(saved.get().conversationOpacity,.62);
+  }
+  api.set({composerOpacity:.31});await api.reset();
+  assert.equal(api.get().composerOpacity,.8);
+});
+
+test('composer reading layer retains requested alpha independently of the scene beneath chat glyphs',()=>{
+  const {composerSceneLayers}=model();
+  for(const underlay of [0,.5,.7,.95,1]) for(const alpha of [0,.25,.9,1]){
+    const layers=composerSceneLayers(alpha,underlay);
+    assert.equal(layers.cardOpacity,alpha,`scene ${underlay}, input ${alpha}`);
+    assert.equal(layers.continuous,false,'the input owns its requested alpha; endpoint/cutout policy is resolved separately');
+    // A black glyph behind a white 90% input must retain only 10% contrast,
+    // regardless of whether the main or right scene was darker/lighter.
+    assert.equal(1-layers.cardOpacity,1-alpha);
+  }
+});
+
+test('composer cutouts leave the page intact at endpoints and cover the AA join at fractional display scales',()=>{
+  const {composerCutoutInset}=model();
+  for(const dpr of [.5,.8,1,1.25,1.5,2,3,4]){
+    for(const alpha of [0,1]) assert.equal(composerCutoutInset(alpha,dpr),null,'no independent scene-hole edge at either endpoint');
+    for(const alpha of [.001,.2,.5,.8,.999]){
+      const inset=composerCutoutInset(alpha,dpr);
+      assert.ok(Number.isFinite(inset)&&inset>0);
+      assert.ok(Math.abs(inset*dpr-1)<1e-12,'one physical pixel underlaps the host AA without moving its border box');
+    }
+  }
+  for(const dpr of [undefined,0,-1,NaN,Infinity]) assert.equal(composerCutoutInset(.8,dpr),1);
+});
+
+test('composer diffusion resolves material strength, stronger user blur and genuinely clear/opaque endpoints',()=>{
+  const {composerBackdropFilter}=model();
+  assert.equal(composerBackdropFilter(.9,0),'blur(21.6px)');
+  assert.equal(composerBackdropFilter(.9,0,true),'blur(28.8px)');
+  for(const frost of [false,true]){
+    assert.equal(composerBackdropFilter(.5,24,frost),'blur(24px)');
+    for(const alpha of [0,1]) assert.equal(composerBackdropFilter(alpha,24,frost),'none');
+    for(let percent=1;percent<100;percent++){
+      const blur=Number(composerBackdropFilter(percent/100,0,frost).slice(5,-3));
+      assert.ok(Number.isFinite(blur)&&blur>0&&blur<=32);
+    }
+  }
+});
 
 test('liquid header starts at 20% transparency while frosted and original retain their defaults',()=>{
   const {api}=model();
@@ -116,6 +245,6 @@ test('surface slider changes dialog fill while composer, component and conversat
       assert.deepEqual([p.composerOpacity,p.componentOpacity,p.conversationOpacity],[.9,.83,.5]);
     }
     api.resetSetting('windowOpacity');assert.equal(api.get().windowOpacity,1);
-    api.resetSetting('opacity');assert.equal(windowSurfaceOpacity(api.get()),glass==='liquid'?.80:.50);
+    api.resetSetting('opacity');assert.equal(windowSurfaceOpacity(api.get()),.50);
   }
 });

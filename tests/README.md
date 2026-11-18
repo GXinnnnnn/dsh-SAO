@@ -6,6 +6,8 @@ Use Node.js 20 or later. Pure runtime tests require only built-in modules:
 node --test tests/intensity.test.mjs tests/video-wallpaper.test.mjs tests/control-states.mjs tests/surface-opacity.test.mjs tests/wallpaper-scope.test.mjs
 ```
 
+The pure opacity suite also executes the production composer helpers: twenty scene/input alpha combinations keep one reading fill, diffusion scales with input alpha, stronger user blur is retained, and clear/opaque endpoints remove the filter. These are logic checks; they do not establish native question layout, CSS compositing contrast or current-GUI frame performance. The 2026-11-18 interaction update has source review and pure-regression evidence; its live GUI visual check remains pending when connected browser tools are unavailable.
+
 Browser tests use Playwright and an installed Chromium/Edge. Set `SAO_TEST_PLAYWRIGHT` and `SAO_PLAYWRIGHT_MODULE` to the Playwright module when it is not resolvable locally. `SAO_TEST_REACT_ROOT` points to a directory containing `react` and `react-dom` for the native model-range fixture. The tests use temporary contexts and simulated services; they never submit a model inference request.
 
 ```sh
@@ -23,6 +25,10 @@ node --test tests/video-browser.test.mjs
 Layout coverage includes one-line composer statistics at narrow widths with reachable horizontal overflow, native menu/settings exclusions, compact header pills with bottom clearance, and startup-only restoration.
 
 Coverage includes provider-default effort handling, stale model selection, native pointer and keyboard commits, pending/error/cancellation, full/startup-only teardown, theme/reset generations, control state contrast, dangerous/disabled exclusions, glass dimensions and seams, video decoding/poster generation, bounded validation and resource cleanup, alpha composition, wallpaper geometry, and independent material defaults.
+
+The source-extraction surface suite additionally checks the 20% input transparency default, preserved saved values, independent input alpha/diffusion, and the cutout policy: no hole at alpha 0/1; at intermediate alpha its contour retreats one physical pixel for DPR 0.5–4, including fractional scales and invalid-DPR fallback. These tests exercise the production helpers, not rendered SVG antialiasing. The 2026-11-18 liquid-boundary revision was checked with 77 pure cases and JavaScript syntax checks; current GUI pixels, WebGL shader compilation, contrast and performance were not verified because connected browser inspection was unavailable. Historical browser suites listed below were not rerun as a substitute for that missing GUI evidence.
+
+The material-options revision adds five pure cases for the 50% liquid-surface default/reset and legacy scalar migration, independent input liquid/frosted alpha memories (including endpoints and reload), system font defaults with preserved custom local families, and the production preview diffusion helper. The five pure files pass 82 cases. This is not a current-GUI layout, keyboard, rendered-contrast or frame-rate result; the browser suites were not rerun.
 
 The native-only settings contract requires voice immediately after the startup toggle, no animation-style controls or thumbnail resources, and a preview button that replays the actual startup. Previously saved `animation: '2'` must be omitted by normalization while preserving other valid preferences; startup-only mode and repeated-setting no-ops must still avoid appearance work.
 

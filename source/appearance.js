@@ -11,7 +11,7 @@ function applySAOAppearance(ctx, React, builtins) {
   for (const el of document.querySelectorAll('[data-sao-component]')) el.removeAttribute('data-sao-component');
   for (const el of document.querySelectorAll('[data-sao-material],[data-sao-core-surface]')) for (const attr of materialAttributes) el.removeAttribute(attr);
   const KEY = 'dsh-sao.preferences.v4';
-  const defaults = { featureMode: 'all', videoQuality: 'balanced', startup: true, voice: 'kirito', sound: true, volume: .65, accent: '#8CC8F4', surfaceColor: null, glass: 'liquid', opacity: .80, liquidOpacity: .80, frostOpacity: .50, rightLinked: true, rightGlass: 'liquid', rightOpacity: .70, rightBlur: 0, rightSceneProfiles: {}, contextGlass: 'follow', contextOpacity: .80, contextBlur: 0, contextSceneProfiles: {}, rightLiquidOpacity: .40, rightFrostOpacity: .50, windowOpacity: 1, composerOpacity: .90, componentOpacity: .90, headerOpacity: .80, headerSceneProfiles: {}, rightHeaderOpacity: .80, headerLinked: true, wallpaper: 'builtin-3', wallpaperScope: 'full', wallX: 50, wallY: 50, wallScale: 100, wallOpacity: 1, conversationOpacity: .50, conversationBlur: 0, fontFamily: '方正兰亭圆_准', theme: 'system' };
+  const defaults = { featureMode: 'all', videoQuality: 'balanced', startup: true, voice: 'kirito', sound: true, volume: .65, accent: '#8CC8F4', surfaceColor: null, glass: 'liquid', opacity: .50, liquidOpacity: .50, frostOpacity: .50, rightLinked: true, rightGlass: 'liquid', rightOpacity: .70, rightBlur: 0, rightSceneProfiles: {}, contextGlass: 'follow', contextOpacity: .80, contextBlur: 0, contextSceneProfiles: {}, rightLiquidOpacity: .40, rightFrostOpacity: .50, windowOpacity: 1, composerGlass: 'liquid', composerOpacity: .80, composerLiquidOpacity: .80, composerFrostOpacity: .80, componentOpacity: .90, headerOpacity: .80, headerSceneProfiles: {}, rightHeaderOpacity: .80, headerLinked: true, wallpaper: 'builtin-3', wallpaperScope: 'full', wallX: 50, wallY: 50, wallScale: 100, wallOpacity: 1, conversationOpacity: .50, conversationBlur: 0, fontFamily: 'system-ui', theme: 'system' };
   const accentDefaults = {light: defaults.accent, dark: defaults.accent};
   defaults.accentProfiles = {...accentDefaults};
   const themeMedia = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
@@ -55,6 +55,22 @@ function applySAOAppearance(ctx, React, builtins) {
     const continuous = preferContinuous && opacity >= underlayAlpha;
     const cardOpacity = continuous ? (underlayAlpha < 1 ? (opacity - underlayAlpha) / (1 - underlayAlpha) : 0) : opacity;
     return {continuous, cardOpacity};
+  }
+  // Input text sits above the scene, so its readable base must own its full
+  // alpha rather than subtracting a scene that is behind those glyphs.
+  function composerSceneLayers(opacity, underlayAlpha) {
+    return sceneSurfaceLayers(opacity, underlayAlpha, false);
+  }
+  // Do not subtract the scene at the two endpoints. A clear input reveals the
+  // existing page; an opaque input alone owns its contour. For partial alpha,
+  // keep one device pixel of scene underneath the native antialiased edge.
+  function composerCutoutInset(opacity, dpr = 1) {
+    return opacity > 0 && opacity < 1 ? 1 / (Number.isFinite(dpr) && dpr > 0 ? dpr : 1) : null;
+  }
+  function composerBackdropFilter(opacity, sceneBlur, frost = false) {
+    // Endpoints remain genuinely clear/opaque. Only this bounded input surface
+    // diffuses DOM text; the GPU samples wallpaper and supplies the edge only.
+    return opacity > 0 && opacity < 1 ? `blur(${Math.max(sceneBlur, (frost ? 32 : 24) * opacity)}px)` : 'none';
   }
   function contextSceneLayers(p, underlayAlpha) {
     return sceneSurfaceLayers(p.contextOpacity, underlayAlpha, contextMode(p) !== 'off');
@@ -117,7 +133,13 @@ function applySAOAppearance(ctx, React, builtins) {
     n.liquidOpacity = bounded(p.liquidOpacity, defaults.liquidOpacity, 0, 1); n.frostOpacity = bounded(p.frostOpacity, defaults.frostOpacity, 0, 1);
     n.wallOpacity = bounded(p.wallOpacity, 1, 0, 1);
     n.windowOpacity = bounded(p.windowOpacity, defaults.windowOpacity, 0, 1);
-    n.composerOpacity = bounded(p.composerOpacity, defaults.composerOpacity, 0, 1);
+    // Existing installations retain their input material and explicit alpha.
+    // New inputs own this choice independently of conversation/right materials.
+    n.composerGlass = ['liquid','frosted'].includes(p.composerGlass) ? p.composerGlass : n.glass === 'frosted' ? 'frosted' : defaults.composerGlass;
+    n.composerLiquidOpacity = bounded(p.composerLiquidOpacity, defaults.composerLiquidOpacity, 0, 1);
+    n.composerFrostOpacity = bounded(p.composerFrostOpacity, defaults.composerFrostOpacity, 0, 1);
+    n.composerOpacity = bounded(p.composerOpacity, n.composerGlass === 'frosted' ? n.composerFrostOpacity : n.composerLiquidOpacity, 0, 1);
+    if (n.composerGlass === 'frosted') n.composerFrostOpacity = n.composerOpacity; else n.composerLiquidOpacity = n.composerOpacity;
     n.componentOpacity = bounded(p.componentOpacity, defaults.componentOpacity, 0, 1);
     n.conversationOpacity = bounded(p.conversationOpacity, defaults.conversationOpacity, 0, 1);
     n.conversationBlur = bounded(p.conversationBlur, 0, 0, 24);
@@ -126,6 +148,7 @@ function applySAOAppearance(ctx, React, builtins) {
     n.accentProfiles = normalizeAccents(p.accentProfiles, p.accent);
     n.accent = n.accentProfiles[effectiveTheme(n.theme)];
     n.opacity = bounded(p.opacity, n.glass === 'frosted' ? n.frostOpacity : n.liquidOpacity, 0, 1);
+    if (n.glass === 'frosted') n.frostOpacity = n.opacity; else n.liquidOpacity = n.opacity;
     n.headerSceneProfiles = normalizeRightScenes(p.headerSceneProfiles, headerSceneDefaults);
     // Migrate the former .40 initial value; preserve other explicit legacy choices.
     if (!Object.hasOwn(p, 'headerSceneProfiles') && ownFinite(p, 'headerOpacity') && p.headerOpacity !== .40) rememberRightScene(n.headerSceneProfiles, n.glass, bounded(p.headerOpacity, headerSceneDefaults(n.glass).opacity, 0, 1), 0, headerSceneDefaults);
@@ -154,6 +177,7 @@ function applySAOAppearance(ctx, React, builtins) {
     if (patch.headerLinked === false && current.headerLinked && !ownFinite(patch, 'rightHeaderOpacity')) next.rightHeaderOpacity = (headerProfiles[next.glass] || headerSceneDefaults(next.glass)).opacity;
     if (patch.glass && patch.glass !== current.glass && !Object.hasOwn(patch, 'opacity')) next.opacity = patch.glass === 'frosted' ? current.frostOpacity : current.liquidOpacity;
     if (Object.hasOwn(patch, 'opacity')) { if (next.glass === 'frosted') next.frostOpacity = patch.opacity; else next.liquidOpacity = patch.opacity; }
+    if (['liquid','frosted'].includes(patch.composerGlass) && patch.composerGlass !== current.composerGlass && !Object.hasOwn(patch, 'composerOpacity')) next.composerOpacity = patch.composerGlass === 'frosted' ? current.composerFrostOpacity : current.composerLiquidOpacity;
     return normalize(next);
   }
   let preferences; try { preferences = normalize(JSON.parse(localStorage.getItem(KEY) || '{}')); } catch { preferences = normalize({}); }
@@ -173,16 +197,26 @@ function applySAOAppearance(ctx, React, builtins) {
   const liquid = createSAOLiquidGlass();
   const baseColor = () => preferences.surfaceColor ? [1,3,5].map(i => parseInt(preferences.surfaceColor.slice(i,i+2),16)/255) : null;
   const sceneColor = () => liquid.sceneColor?.(baseColor()) || [0.906,0.937,0.969];
-  // Resolve only our theme base, never page content or wallpaper pixels.
+  // Resolve only CSS material colors, never page content or wallpaper pixels.
+  // Share the one-pixel color parser and cache so the optical rim uses the real
+  // theme/custom fill (including its accent mix) without repeated readbacks.
   let themeColorContext;
-  function wallpaperBaseColor() {
+  const materialColors = new Map();
+  function materialColor(value) {
+    if (materialColors.has(value)) return materialColors.get(value);
     themeColorContext ??= document.createElement('canvas').getContext('2d', {willReadFrequently:true});
     if (!themeColorContext) return sceneColor();
     themeColorContext.clearRect(0,0,1,1);
-    themeColorContext.fillStyle = getComputedStyle(background).backgroundColor;
+    // Invalid CSS colors retain fillStyle: start from a known scene fallback.
+    themeColorContext.fillStyle = `rgb(${sceneColor().map(v=>v*255).join(' ')})`;
+    themeColorContext.fillStyle = value;
     themeColorContext.fillRect(0,0,1,1);
-    return [...themeColorContext.getImageData(0,0,1,1).data].slice(0,3).map(v=>v/255);
+    const color = [...themeColorContext.getImageData(0,0,1,1).data].slice(0,3).map(v=>v/255);
+    if (materialColors.size >= 16) materialColors.clear();
+    materialColors.set(value,color);
+    return color;
   }
+  function wallpaperBaseColor() { return materialColor(getComputedStyle(background).backgroundColor); }
   const notify = () => { for (const fn of subscribers) fn(); };
   const storageNotice = error => { notice = error ? '无法保存到本机：' + (error.message || String(error)) : '已保存到本机'; notify(); };
   function persist() { try { localStorage.setItem(KEY, JSON.stringify(preferences)); storageNotice(); } catch (error) { storageNotice(error); } }
@@ -443,7 +477,7 @@ function applySAOAppearance(ctx, React, builtins) {
     for (const viewport of contextViewportsObserved) resizeObserver?.observe(viewport);
     for (const host of adaptiveObserved) resizeObserver?.observe(host);
   }
-  function sceneSurfacePolygon(el,box) {
+  function sceneSurfacePolygon(el,box,inset = 0) {
     const r=el.getBoundingClientRect(), css=getComputedStyle(el);
     const clip={left:box.x,top:box.y,right:box.x+box.width,bottom:box.y+box.height};
     for(let parent=el.parentElement;parent&&parent!==frameHost;parent=parent.parentElement){
@@ -452,7 +486,12 @@ function applySAOAppearance(ctx, React, builtins) {
       if(/^(auto|scroll|hidden|clip)$/.test(style.overflowY)){clip.top=Math.max(clip.top,rect.top+parent.clientTop);clip.bottom=Math.min(clip.bottom,rect.top+parent.clientTop+parent.clientHeight);}
     }
     const pair=value=>{const values=value.trim().split(/\s+/);return [values[0],values[1]||values[0]].map((v,i)=>parseFloat(v)*(v.endsWith('%')?(i?r.height:r.width)/100:1));};
-    return clippedCardPolygon({x:r.x,y:r.y,width:r.width,height:r.height},clip,[css.borderTopLeftRadius,css.borderTopRightRadius,css.borderBottomRightRadius,css.borderBottomLeftRadius].map(pair));
+    const original=[css.borderTopLeftRadius,css.borderTopRightRadius,css.borderBottomRightRadius,css.borderBottomLeftRadius].map(pair);
+    // Resolve CSS's original overlap before offsetting the contour; percentages
+    // refer to the host box, not the smaller hole (including pill-sized radii).
+    const fit=Math.min(1,r.width/Math.max(1,original[0][0]+original[1][0]),r.width/Math.max(1,original[3][0]+original[2][0]),r.height/Math.max(1,original[0][1]+original[3][1]),r.height/Math.max(1,original[1][1]+original[2][1]));
+    const corners=original.map(radius=>radius.map(value=>Math.max(0,value*fit-inset)));
+    return clippedCardPolygon({x:r.x+inset,y:r.y+inset,width:r.width-2*inset,height:r.height-2*inset},clip,corners);
   }
   const resizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(() => {
     if (disposed || !frameHost) return;
@@ -464,8 +503,11 @@ function applySAOAppearance(ctx, React, builtins) {
   // Only known core surfaces; SlotOutlet itself uses display:contents.
   const rightHeaderSelector = '[data-rightbar-col] [data-sidebar-right-panel] [data-dockkit-strip]';
   const rightBodySelector = '[data-rightbar-col] [data-sidebar-right-panel] [data-dockkit-host="dock"] > [data-dockkit-content] > div:has(>[data-dockkit-strip]) + div';
-  const componentSelector = '[data-changed-files],[data-presented-file],[data-team-panel],[data-testid="todo-panel"],section[data-turn-trigger],[data-menu-material]:has(>ul[aria-label="后台任务"]),[data-menu-material]:has(>ul[aria-label="Background jobs"]),' + saoBetterSidebarSelectors().components;
+  const sidebarSelectors = saoBetterSidebarSelectors();
+  const componentSelector = '[data-changed-files],[data-presented-file],[data-team-panel],[data-testid="todo-panel"],section[data-turn-trigger],[data-menu-material]:has(>ul[aria-label="后台任务"]),[data-menu-material]:has(>ul[aria-label="Background jobs"]),' + sidebarSelectors.components;
+  const questionCardSelector = '[data-question-key] > section';
   const surfaceSelectors = [
+    questionCardSelector, '[data-composer-card]', sidebarSelectors.composers,
     '[data-slot="conversation.header"] > header',
     '[data-slot="rightbar.session"] > *',
     rightHeaderSelector, rightBodySelector, contextCardSelector,
@@ -475,8 +517,10 @@ function applySAOAppearance(ctx, React, builtins) {
   ];
   const excluded = '[data-plugin],[data-pet],[data-whale],[data-slot="sidebar"],[data-slot="shell.sidebar"],iframe,canvas,video';
   const settingsDialogSelector = ':is(dialog,[role="dialog"])[data-shortcut-modal="settings"]';
-  const windowSelector = '[data-menu-material],[role="dialog"],[role="alertdialog"],[role="tooltip"],[role="alert"][style*="--dsh-toast-hold"],[data-popover-content]';
+  const windowSelector = '[data-floating-window],[data-menu-material],[role="dialog"],[role="alertdialog"],[role="tooltip"],[role="alert"][style*="--dsh-toast-hold"],[data-popover-content]';
   function windowUsesWallpaper(el) {
+    // Better Sidebar detail portals can cover editors/documents as well as chat.
+    if (el.matches('[data-floating-window]')) return false;
     if (!background.isConnected || !imageBounds.width || !imageBounds.height) return false;
     const r = el.getBoundingClientRect(), area = imageBounds;
     if (r.left < area.x || r.top < area.y || r.right > area.x + area.width || r.bottom > area.y + area.height) return false;
@@ -496,9 +540,12 @@ function applySAOAppearance(ctx, React, builtins) {
     const windows = [...document.querySelectorAll(windowSelector)];
     const nodes = [...windows,...document.querySelectorAll(surfaceSelectors.join(','))];
     // Keep the large conversation backdrop clear; glass belongs to its controls.
-    const composerAnchors = document.querySelectorAll('[data-slot="conversation.input.attachments"]');
-    for (const anchor of composerAnchors) if (anchor.parentElement) nodes.push(anchor.parentElement);
-    if (!composerAnchors.length) for (const anchor of document.querySelectorAll('[data-slot="conversation.input.overlay"]')) if (anchor.parentElement) nodes.push(anchor.parentElement);
+    // Resolve each seat independently: one normal input must not suppress a
+    // second pane's overlay-only input. Shared anchors deduplicate below.
+    for (const anchor of document.querySelectorAll('[data-slot="conversation.input.attachments"],[data-slot="conversation.input.overlay"]')) {
+      const card = anchor.closest('[data-composer-card]') || anchor.parentElement;
+      if (card) nodes.push(card);
+    }
     const unique = [...new Set(nodes)];
     return unique.filter(el => el instanceof HTMLElement && !el.closest('[hidden],[aria-hidden="true"]') && !el.matches(excluded) && !el.matches(componentSelector) && !el.closest('#sao-startup,[data-whale],[data-pet],[data-sao-browser-pane]') && el.getBoundingClientRect().width > 0 && (windows.includes(el) || getComputedStyle(el).visibility === 'visible') && !(el.matches('[data-sidebar-right-panel], [data-slot="rightbar.session"] > *') && unique.some(inner => inner !== el && el.contains(inner)))).filter((el,index) => windows.includes(el) || index < windows.length + 12);
   }
@@ -581,17 +628,16 @@ function applySAOAppearance(ctx, React, builtins) {
     const scopedBase = p.wallpaperScope === 'conversation' ? wallpaperBaseColor() : baseColor();
     const rightGlass = p.rightLinked ? p.glass : p.rightGlass, rightOpacity = rightScene().opacity, rightBlur = rightScene().blur;
     const contextGlass = contextMode(p), contextLayers = contextSceneLayers(p, rightOpacity);
-    const headerLayers = sceneSurfaceLayers(p.headerOpacity,p.conversationOpacity), composerLayers = sceneSurfaceLayers(p.composerOpacity,p.conversationOpacity);
+    const headerLayers = sceneSurfaceLayers(p.headerOpacity,p.conversationOpacity), composerLayers = composerSceneLayers(p.composerOpacity,p.conversationOpacity);
     const rightHeaderAlpha = p.headerLinked ? p.headerOpacity : p.rightHeaderOpacity;
-    const rightHeaderLayers = sceneSurfaceLayers(rightHeaderAlpha,rightOpacity), rightComposerLayers = sceneSurfaceLayers(p.composerOpacity,rightOpacity);
+    const rightHeaderLayers = sceneSurfaceLayers(rightHeaderAlpha,rightOpacity), rightComposerLayers = composerSceneLayers(p.composerOpacity,rightOpacity);
     const componentMainLayers = sceneSurfaceLayers(p.componentOpacity,p.conversationOpacity), componentRightLayers = sceneSurfaceLayers(p.componentOpacity,rightOpacity);
     const filter = (opacity, blur, frost = false) => opacity > 0 ? (blur || frost ? `blur(${frost ? Math.max(12,blur) : blur}px)` : 'none') : 'none';
-    const glass = p.glass !== 'off' || rightGlass !== 'off' || contextGlass !== 'off', alpha = p.opacity, blur = p.conversationBlur, windowAlpha = windowSurfaceOpacity(p);
+    const glass = p.glass !== 'off' || rightGlass !== 'off' || contextGlass !== 'off' || p.composerGlass !== 'off', alpha = p.opacity, blur = p.conversationBlur, windowAlpha = windowSurfaceOpacity(p);
     const materialBase = 'var(--dsw-alias-bg-base,#f4f6f9)';
     const readoutDock = 'body :is([data-slot="main.conversation"],[data-slot="rightbar"]) :is([data-composer-dock],.GRgSLq_dock,[data-mobile-nav="stats"])';
     lastStyle = `
-@font-face{font-family:"SAO Local Rounded";src:local("方正兰亭圆_准"),local("方正兰亭圆_GBK_准"),local("FZLanTingYuan-M-GBK");font-display:swap;font-weight:400}
-body{--sao-settings-window-alpha:${windowAlpha};--sao-settings-host-filter:${windowAlpha>0&&glass?'blur(24px) saturate(1.12)':'none'};--sao-font:${JSON.stringify(p.fontFamily === '方正兰亭圆_准' ? 'SAO Local Rounded' : p.fontFamily)},"Microsoft YaHei",system-ui,sans-serif;--dsh-font-family-text:var(--sao-font)!important;--dsw-font-family:var(--sao-font)!important;font-family:var(--sao-font);font-weight:400;font-synthesis:none;--sao-accent:var(--dsw-alias-brand-primary);--dsw-specific-sidebar-fill:color-mix(in srgb,var(--dsw-alias-bg-base) 94%,var(--sao-accent) 6%)!important}
+body{--sao-settings-window-alpha:${windowAlpha};--sao-settings-host-filter:${windowAlpha>0&&glass?'blur(24px) saturate(1.12)':'none'};--sao-font:${saoFontFamily(p.fontFamily)};--dsh-font-family-text:var(--sao-font)!important;--dsw-font-family:var(--sao-font)!important;font-family:var(--sao-font);font-weight:400;font-synthesis:none;--sao-accent:var(--dsw-alias-brand-primary);--dsw-specific-sidebar-fill:color-mix(in srgb,var(--dsw-alias-bg-base) 94%,var(--sao-accent) 6%)!important}
 /* Keep the entire dock on one baseline. It owns horizontal scrolling when
    constrained, so neither registered stats nor ContextMeter fall below the seat.
    Do not override display: the host's empty/hidden and pocket opt-out still win. */
@@ -625,8 +671,8 @@ ${background.parentElement ? `[data-sao-wall-frame]{isolation:isolate}[data-sao-
 [data-sao-material]{isolation:isolate;corner-shape:round!important;--sao-material-base:color-mix(in srgb,${materialBase} 97%,var(--dsw-alias-brand-primary) 3%);--sao-surface-alpha:${Math.round(alpha*100)}%;--sao-surface-blur:${blur}px;--sao-surface-filter:${filter(alpha,blur)};--sao-frost-filter:${filter(alpha,blur,true)};--sao-optical-strength:${4*alpha*(1-alpha)};border-color:transparent!important;box-shadow:none!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
 [data-sao-zone="right"]{--sao-surface-alpha:${Math.round(rightOpacity*100)}%;--sao-surface-blur:0px;--sao-surface-filter:none}
 [data-sao-zone="context"]{--sao-surface-alpha:${contextLayers.cardOpacity*100}%;--sao-surface-filter:${filter(p.contextOpacity,p.contextBlur)};--sao-frost-filter:${filter(p.contextOpacity,p.contextBlur,true)};--sao-optical-strength:${4*p.contextOpacity*(1-p.contextOpacity)}}
-[data-sao-zone="composer"]{--sao-surface-alpha:${composerLayers.cardOpacity*100}%;--sao-surface-filter:${filter(p.composerOpacity,blur)};--sao-frost-filter:${filter(p.composerOpacity,blur,true)};--sao-optical-strength:${4*p.composerOpacity*(1-p.composerOpacity)}}
-[data-sao-wall-right] [data-sao-zone="composer"]{--sao-surface-alpha:${rightComposerLayers.cardOpacity*100}%;--sao-surface-filter:${filter(p.composerOpacity,rightBlur)};--sao-frost-filter:${filter(p.composerOpacity,rightBlur,true)}}
+[data-sao-zone="composer"]{--sao-surface-alpha:${composerLayers.cardOpacity*100}%;--sao-surface-filter:${composerBackdropFilter(p.composerOpacity,blur)};--sao-frost-filter:${composerBackdropFilter(p.composerOpacity,blur,true)};--sao-optical-strength:${4*p.composerOpacity*(1-p.composerOpacity)}}
+[data-sao-wall-right] [data-sao-zone="composer"]{--sao-surface-alpha:${rightComposerLayers.cardOpacity*100}%;--sao-surface-filter:${composerBackdropFilter(p.composerOpacity,rightBlur)};--sao-frost-filter:${composerBackdropFilter(p.composerOpacity,rightBlur,true)}}
 [data-sao-zone="header"]{--sao-surface-alpha:${headerLayers.cardOpacity*100}%;--sao-surface-filter:${filter(p.headerOpacity,blur)};--sao-frost-filter:${filter(p.headerOpacity,blur,true)};--sao-optical-strength:${4*p.headerOpacity*(1-p.headerOpacity)}}
 [data-sao-zone="header-right"]{--sao-surface-alpha:${rightHeaderLayers.cardOpacity*100}%;--sao-surface-filter:${filter(rightHeaderAlpha,rightBlur)};--sao-frost-filter:${filter(rightHeaderAlpha,rightBlur,true)};--sao-optical-strength:${4*rightHeaderAlpha*(1-rightHeaderAlpha)}}
 [data-sao-zone="window"]{--sao-surface-alpha:${windowAlpha*100}%;--sao-surface-filter:none;--sao-frost-filter:${filter(windowAlpha,0,true)};--sao-optical-strength:${4*windowAlpha*(1-windowAlpha)};color:var(--dsw-alias-label-primary)!important}
@@ -637,7 +683,7 @@ body:has([data-menu-material][data-sao-material]) [data-menu-backing],
 [data-menu-material][data-sao-material]>div[aria-hidden="true"]{background:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}
 [role="tooltip"]{--dsw-alias-tooltip-key-bg:transparent!important;--dsw-alias-tooltip-key-label:var(--dsw-alias-label-primary)!important}
 [role="tooltip"] kbd,[role="tooltip"] kbd::before,[role="tooltip"] kbd::after{background:transparent!important;box-shadow:none!important;text-shadow:none!important;color:inherit!important}
-[data-sao-component]{--sao-component-alpha:${p.componentOpacity*100}%;background:color-mix(in srgb,${materialBase} var(--sao-component-alpha),transparent)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;--changes-fill:transparent!important;--deliverable-fill:transparent!important;--dsw-alias-bg-layer-2:transparent!important}
+[data-sao-component]{--sao-component-filter:${p.componentOpacity>0&&p.componentOpacity<1?'blur(12px)':'none'};--sao-component-alpha:${p.componentOpacity*100}%;background:color-mix(in srgb,${materialBase} var(--sao-component-alpha),transparent)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;--changes-fill:transparent!important;--deliverable-fill:transparent!important;--dsw-alias-bg-layer-2:transparent!important}
 section[data-turn-trigger][data-sao-component]{--dsw-alias-turn-trigger-bg:color-mix(in srgb,${materialBase} var(--sao-component-alpha),transparent);--dsw-alias-turn-trigger-bg-hover:color-mix(in srgb,${materialBase} max(0%,calc(var(--sao-component-alpha) - 5%)),transparent)}
 section[data-turn-trigger][data-sao-component]:hover{background:var(--dsw-alias-turn-trigger-bg-hover)!important}
 /* Context-owned local hooks keep nested controls translucent without
@@ -661,7 +707,6 @@ html[data-windows-titlebar] [data-sidebar-right-panel="fullscreen"] [data-dockki
 [data-sao-surface="joined"]::before{box-shadow:none}
 ${saoSettingsHostCSS(settingsDialogSelector)}
 [role="dialog"][data-shortcut-modal="settings"] :is(button[aria-label="关闭"],button[aria-label="Close"]){border-radius:14px;background:color-mix(in srgb,var(--dsw-alias-label-primary,#16212c) 2%,transparent);color:var(--dsw-alias-label-primary);border-color:transparent}
-[data-composer-card][data-sao-material] :is([data-input-scroll],[data-input-scroll] > div,[data-composer-input]){border-color:transparent!important;box-shadow:none!important}
 [data-rightbar-col]:has([data-sao-material]) [data-sidebar-right-panel]{border-color:transparent!important;box-shadow:none!important;background:transparent!important}
 [data-sao-material="liquid"]::before{background:color-mix(in srgb,var(--sao-material-base,#f4f6f9) var(--sao-surface-alpha),transparent)}
 /* Unknown/page-backed scenes stay native. A quiet directional rim gives them
@@ -684,6 +729,16 @@ ${saoSettingsHostCSS(settingsDialogSelector)}
 [data-sao-right-backdrop][data-sao-joined-left][data-sao-scene-material="frosted"]::after{box-shadow:inset 0 1px 0 color-mix(in srgb,var(--dsw-alias-label-primary) 10%,transparent),inset -1px 0 0 color-mix(in srgb,var(--dsw-alias-label-primary) 10%,transparent),inset 0 -1px 0 color-mix(in srgb,var(--dsw-alias-label-primary) 10%,transparent)}
 [data-sao-scene-material="off"]::after{display:none}
 [data-sao-material="liquid"][data-sao-zone][data-sao-surface]{background:transparent!important}
+/* The input owns a single full-alpha reading layer on the border box. Keep
+ * real DOM diffusion even when the wallpaper-only optical canvas is visible. */
+[data-sao-material="liquid"][data-sao-zone="composer"][data-sao-surface]{background:color-mix(in srgb,var(--sao-material-base,#f4f6f9) var(--sao-surface-alpha),transparent)!important;background-clip:border-box!important;backdrop-filter:var(--sao-surface-filter,none)!important;-webkit-backdrop-filter:var(--sao-surface-filter,none)!important}
+/* Composer fill/diffusion live on the host; suppress the unused pseudo so the
+ * generic material/control inset strokes cannot leave a dark one-pixel seam.
+ * The separate optical canvas, native focus indicators and overlays stay live. */
+[data-sao-zone="composer"][data-sao-material]::before{content:none!important;background:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+/* The generic floating-card shadow also survives pseudo suppression. Inputs
+ * keep their native focus feedback and optical edge without an ink silhouette. */
+[data-sao-zone="composer"][data-sao-material][data-sao-surface="floating"]{box-shadow:none!important}
 @media(prefers-reduced-motion:reduce){[data-sao-material]{transition:none}}
 ${saoBetterSidebarCSS(materialBase)}
 `;
@@ -691,9 +746,9 @@ ${saoBetterSidebarCSS(materialBase)}
     const isWindow = el => el.matches(windowSelector);
     const isHeader = el => el.matches('[data-slot="conversation.header"] > header');
     const isRightHeader = el => el.matches(rightHeaderSelector);
-    const isComposer = el => el.matches('[data-composer-card]') || !!el.querySelector(':scope > [data-slot="conversation.input.attachments"],:scope > [data-slot="conversation.input.overlay"]');
+    const isComposer = el => el.matches('[data-composer-card],' + questionCardSelector + ',' + sidebarSelectors.composers) || !!el.querySelector(':scope > [data-slot="conversation.input.attachments"],:scope > [data-slot="conversation.input.overlay"]');
     const isRight = el => !isWindow(el) && !!el.closest('[data-rightbar-col],[data-slot="rightbar"],[data-slot="rightbar.session"]');
-    const surfaceMode = el => isContextCard(el) ? contextGlass : isRight(el) ? rightGlass : p.glass;
+    const surfaceMode = el => isContextCard(el) ? contextGlass : isComposer(el) ? p.composerGlass : isRight(el) ? rightGlass : p.glass;
     // Native settings own one CSS glass shell across every registered category.
     const surfaces = glass ? chooseSurfaces().filter(el => !el.matches(settingsDialogSelector) && surfaceMode(el) !== 'off' && (!isRight(el) || isRightHeader(el) || isComposer(el) || isContextCard(el))) : [];
     const pageBackedWindows = new Set(surfaces.filter(el => isWindow(el) && !el.matches(settingsDialogSelector) && !windowUsesWallpaper(el)));
@@ -726,8 +781,13 @@ ${saoBetterSidebarCSS(materialBase)}
       surfaceLayers.set(el,layers);
       if (el.getAttribute('data-sao-zone') === 'conversation') { const alpha=layers.cardOpacity*100+'%'; if(el.style.getPropertyValue('--sao-surface-alpha')!==alpha) el.style.setProperty('--sao-surface-alpha',alpha); }
       if (layers.continuous || isContextCard(el)) continue;
+      const inset = isComposer(el) ? composerCutoutInset(p.composerOpacity,window.devicePixelRatio) : 0;
+      if (inset === null) continue;
       adaptiveHosts.add(el);
-      const polygon = sceneSurfacePolygon(el,box);
+      // A coincident SVG hole and CSS rounded edge both antialias independently.
+      // Their source-over coverage leaves a dark wallpaper fringe even without
+      // borders/shadows/GPU. Let the scene extend under the input's outer AA.
+      const polygon = sceneSurfacePolygon(el,box,inset);
       if (polygon.length>=3) (right ? rightSurfacePaths : conversationSurfacePaths).push(polygon);
     }
     const radius = wallHost ? getComputedStyle(wallHost).borderTopLeftRadius : '0px';
@@ -763,11 +823,13 @@ ${saoBetterSidebarCSS(materialBase)}
     paintBackdrop(rightBackdrop,rightBounds,rightOpacity,rightBlur,'16px','round',rightGlass);
     const isConversationSurface = el => !isRight(el) && !isWindow(el);
     // Nonzero background blur uses the CSS backdrop path rather than a costly or mismatched GPU approximation.
-    const liquidSurfaces = surfaces.filter(el => !el.matches(settingsDialogSelector) && !pageBackedWindows.has(el) && surfaceMode(el) === 'liquid' && (isContextCard(el) || !(isRight(el) ? rightBlur > 0 : p.conversationBlur > 0 && isConversationSurface(el))));
+    const liquidSurfaces = surfaces.filter(el => !el.matches(settingsDialogSelector) && !pageBackedWindows.has(el) && surfaceMode(el) === 'liquid' && (isComposer(el) || isContextCard(el) || !(isRight(el) ? rightBlur > 0 : p.conversationBlur > 0 && isConversationSurface(el))));
     if (rightGlass === 'liquid' && rightBounds && !rightBackdrop.hidden) liquidSurfaces.unshift(rightBackdrop);
     // Card bevels refract the continuous scene rather than sampling untouched
-    // wallpaper through it. This prevents a clear ring around a tinted card.
-    const surfaceBackgrounds = new Map(liquidSurfaces.filter(el => el !== rightBackdrop && (isConversationSurface(el) || isRight(el) && rightBounds)).map(el => [el,{opacity:surfaceLayers.get(el)?.continuous === false ? 0 : isRight(el) ? rightOpacity : p.conversationOpacity,color:isRight(el) && p.wallpaperScope === 'conversation' ? scopedBase : sceneColor(),bounds:isRight(el) ? rightBounds : conversationBounds}]));
+    // wallpaper through it. A composer replaces its scene with a full-alpha
+    // reading layer: its optical samples need that alpha too. Passing zero here
+    // reintroduced raw dark wallpaper as a contour above the CSS input fill.
+    const surfaceBackgrounds = new Map(liquidSurfaces.filter(el => el !== rightBackdrop && (isConversationSurface(el) || isRight(el) && rightBounds)).map(el => [el,{opacity:isComposer(el) ? p.composerOpacity : surfaceLayers.get(el)?.continuous === false ? 0 : isRight(el) ? rightOpacity : p.conversationOpacity,color:isComposer(el) ? materialColor(getComputedStyle(el).getPropertyValue('--sao-material-base')) : isRight(el) && p.wallpaperScope === 'conversation' ? scopedBase : sceneColor(),bounds:isRight(el) ? rightBounds : conversationBounds}]));
     // Open the two optical edges at the join as well: removing a CSS border
     // alone would leave a refracted vertical bevel between the columns.
     const surfaceOpenEdges = new Map();
@@ -775,12 +837,12 @@ ${saoBetterSidebarCSS(materialBase)}
       if (host === rightBackdrop || isRightHeader(host) && host.closest('[data-dockkit-host="dock"][data-dockkit-column="0"]')) surfaceOpenEdges.set(host,{left:true});
       else if (isHeader(host)) surfaceOpenEdges.set(host,{right:true});
     }
-    liquid.update({ surfaceOpenEdges, enabled: liquidSurfaces.length > 0, surfaces: liquidSurfaces, edgeOnlySurfaces: new Set([rightBackdrop,...liquidSurfaces.filter(el => isContextCard(el) && (p.contextBlur > 0 || rightBlur > 0 || rightGlass === 'frosted'))]), surfaceOpacities: new Map(liquidSurfaces.map(el => [el, el === rightBackdrop ? rightOpacity : surfaceLayers.has(el) ? surfaceLayers.get(el).cardOpacity : isWindow(el) ? windowAlpha : isRightHeader(el) ? (p.headerLinked?p.headerOpacity:p.rightHeaderOpacity) : isHeader(el) ? p.headerOpacity : isComposer(el) ? p.composerOpacity : isRight(el) ? rightOpacity : p.opacity])), surfaceBackgrounds, baseColor:scopedBase, image: imageReady ? image : null, position: { x: p.wallX, y: p.wallY, scale: p.wallScale }, bounds:imageBounds, clipWallpaper:p.wallpaperScope === 'conversation', wallpaperExclusion:p.wallpaperScope === 'conversation' ? rightBounds : null, wallOpacity: p.wallOpacity, opacity: p.opacity });
+    liquid.update({ surfaceOpenEdges, enabled: liquidSurfaces.length > 0, surfaces: liquidSurfaces, edgeOnlySurfaces: new Set([rightBackdrop,...liquidSurfaces.filter(el => isComposer(el) || isContextCard(el) && (p.contextBlur > 0 || rightBlur > 0 || rightGlass === 'frosted'))]), surfaceOpacities: new Map(liquidSurfaces.map(el => [el, el === rightBackdrop ? rightOpacity : surfaceLayers.has(el) ? surfaceLayers.get(el).cardOpacity : isWindow(el) ? windowAlpha : isRightHeader(el) ? (p.headerLinked?p.headerOpacity:p.rightHeaderOpacity) : isHeader(el) ? p.headerOpacity : isComposer(el) ? p.composerOpacity : isRight(el) ? rightOpacity : p.opacity])), surfaceBackgrounds, baseColor:scopedBase, image: imageReady ? image : null, position: { x: p.wallX, y: p.wallY, scale: p.wallScale }, bounds:imageBounds, clipWallpaper:p.wallpaperScope === 'conversation', wallpaperExclusion:p.wallpaperScope === 'conversation' ? rightBounds : null, wallOpacity: p.wallOpacity, opacity: p.opacity });
   }
   image.onload = () => { imageReady = true; schedule(); };
   image.onerror = () => { imageReady = false; notice = '壁纸载入失败，请重新选择或上传'; notify(); };
   function schedule() { if (!disposed && !document.hidden && !queued) queued = requestAnimationFrame(() => { queued = 0; sync(); }); }
-  const structure = '[data-sao-settings],[data-slot],[data-dockkit-content],[data-dockkit-empty],[data-dockkit-strip],[data-sidebar-right-panel],[data-sao-material],' + windowSelector + ',' + componentSelector + ',' + contextRootSelector + ',' + contextCardSelector + ',' + rightPaneSelector + ',' + browserRootSelector;
+  const structure = '[data-sao-settings],[data-slot],[data-dockkit-content],[data-dockkit-empty],[data-dockkit-strip],[data-sidebar-right-panel],[data-sao-material],' + windowSelector + ',' + componentSelector + ',' + contextRootSelector + ',' + contextCardSelector + ',' + rightPaneSelector + ',' + browserRootSelector + ',' + questionCardSelector + ',[data-composer-card],' + sidebarSelectors.composers;
   const observer = new MutationObserver(records => {
     if (records.some(r => {
       if (r.type === 'attributes' && ['hidden','aria-hidden','inert','style','class'].includes(r.attributeName) && (r.target.matches?.('[data-slot="main.conversation"]') || r.target.querySelector?.('[data-slot="main.conversation"]'))) return true;
@@ -955,7 +1017,7 @@ ${saoBetterSidebarCSS(materialBase)}
         const css=getComputedStyle(el), r=el.getBoundingClientRect();
         return {tag:el.tagName.toLowerCase(),markers:[...el.attributes].map(a=>a.name).filter(name=>/^(data-(sao|slot|rightbar|sidebar-right|dockkit|dsh-native))/.test(name)),box:{x:Math.round(r.x),y:Math.round(r.y),width:Math.round(r.width),height:Math.round(r.height)},display:css.display,visibility:css.visibility,background:css.backgroundColor,opacity:css.opacity,position:css.position,zIndex:css.zIndex,overflowX:css.overflowX,overflowY:css.overflowY,material:el.getAttribute('data-sao-material')||el.getAttribute('data-sao-scene-material'),zone:el.getAttribute('data-sao-zone'),borderWidths:materialBorders(css),componentAlpha:css.getPropertyValue('--sao-component-alpha').trim(),surfaceAlpha:css.getPropertyValue('--sao-surface-alpha').trim(),filter:css.backdropFilter,mask:css.maskImage==='none'?'none':'present',before:{background:getComputedStyle(el,'::before').backgroundColor,filter:getComputedStyle(el,'::before').backdropFilter,radius:getComputedStyle(el,'::before').borderTopLeftRadius,exists:!['none','normal'].includes(getComputedStyle(el,'::before').content)}};
       };
-      const selectors={headers:'[data-sao-zone="header"]',windows:'[data-sao-zone="window"]',dialogs:'[role="dialog"]',conversationBackdrop:'[data-sao-conversation-backdrop]',main:'[data-slot="main.conversation"]',right:'[data-slot="rightbar"]',columns:'[data-rightbar-col]',panels:'[data-sidebar-right-panel]',panes:rightPaneSelector,context:contextRootSelector,cards:contextCardSelector,frame:'[data-sao-wall-frame]',center:'[data-sao-shell-center]',wallpaper:'[data-sao-wallpaper]',rightBackdrop:'[data-sao-right-backdrop]',wallRight:'[data-sao-wall-right]',managed:'[data-sao-right-root]',better:'[data-dsh-native-tab-host]',betterBottom:'[data-dsh-bottom-panel]',betterComponents:saoBetterSidebarSelectors().components};
+      const selectors={headers:'[data-sao-zone="header"]',windows:'[data-sao-zone="window"]',dialogs:'[role="dialog"]',conversationBackdrop:'[data-sao-conversation-backdrop]',main:'[data-slot="main.conversation"]',right:'[data-slot="rightbar"]',columns:'[data-rightbar-col]',panels:'[data-sidebar-right-panel]',panes:rightPaneSelector,context:contextRootSelector,cards:contextCardSelector,frame:'[data-sao-wall-frame]',center:'[data-sao-shell-center]',wallpaper:'[data-sao-wallpaper]',rightBackdrop:'[data-sao-right-backdrop]',wallRight:'[data-sao-wall-right]',managed:'[data-sao-right-root]',better:'[data-dsh-native-tab-host]',betterBottom:'[data-dsh-bottom-panel]',betterComponents:sidebarSelectors.components};
       const nodes=Object.fromEntries(Object.entries(selectors).map(([key,selector])=>{const found=[...document.querySelectorAll(selector)];return [key,{count:found.length,samples:found.slice(0,3).map(measure)}];}));
       const chain=selector=>{const result=[];let node=document.querySelector(selector);for(let i=0;node&&i<7;i++,node=node.parentElement)result.push(measure(node));return result;};
       let cssRules=null;try{cssRules=style.sheet?.cssRules.length??null;}catch{}
@@ -963,7 +1025,7 @@ ${saoBetterSidebarCSS(materialBase)}
       const release=value=>value?{version:value.version,commit:value.commit}:null;
       const ownIds=['@local/dsh-sao-link-start','@local/dsh-sao-skin','@local/dsh-sao-market'];
       const moduleStatus={pageRelease:release(modules?.manifest?.release),ownRows:(modules?.manifest?.modules||[]).filter(row=>ownIds.includes(row.id)).map(row=>({id:row.id,rev:row.rev})),syncing:state?.syncing??null,failureCount:state?.failures?.length??null,ownFailures:(state?.failures||[]).filter(row=>ownIds.includes(row.id)).map(row=>({id:row.id,message:String(row.message).slice(0,240)})),announcedReleaseChange:change?{page:release(change.page),previous:release(change.previous),host:release(change.host)}:null};
-      const betterAdapter = {selectorSupported:CSS.supports('selector(:is('+saoBetterSidebarSelectors().components+'))'),neutralRulePresent:[...(style.sheet?.cssRules||[])].some(rule=>!!rule.style?.getPropertyValue('--sao-bs-neutral-fill'))};
+      const betterAdapter = {selectorSupported:CSS.supports('selector(:is('+sidebarSelectors.components+'))'),neutralRulePresent:[...(style.sheet?.cssRules||[])].some(rule=>!!rule.style?.getPropertyValue('--sao-bs-neutral-fill'))};
       const scene=rightScene(),context=contextSceneLayers(preferences,scene.opacity);
       const layerPlan={rightMaterial:preferences.rightLinked?preferences.glass:preferences.rightGlass,contextMaterial:contextMode(preferences),rightAlpha:scene.opacity,contextAlpha:preferences.contextOpacity,contextContinuous:context.continuous,contextLocalAlpha:context.cardOpacity,contextReplacementHoles:context.continuous?0:contextCardPaths.length,adaptiveRightHoles:rightSurfacePaths.length,browserHoles:browserCardPaths.length,frostedReplacementBox:'border-box'};
       return {surfaceSettings:{glass:preferences.glass,surfaceAlpha:preferences.opacity,windowAlpha:preferences.windowOpacity,effectiveWindowAlpha:windowSurfaceOpacity(preferences),headerAlpha:preferences.headerOpacity,headerDefault:headerSceneDefaults(preferences.glass).opacity,conversationAlpha:preferences.conversationOpacity},moduleStatus,betterAdapter,layerPlan,build:runtimeState.build,passes:runtimeState.passes,error:runtimeState.error,disposed,hidden:document.hidden,stylesheet:{connected:style.isConnected,rules:cssRules,characters:style.textContent.length},wallpaper:{connected:background.isConnected,imageReady,scope:preferences.wallpaperScope,imageBounds:{...imageBounds},rightThemeBase:!rightBase.hidden},bounds:{scene:bounds,conversation:conversationBounds,right:rightBounds},onlyBrowserRight,rightJoined,nodes,mainAncestors:chain(selectors.main),rightAncestors:chain(selectors.right)};

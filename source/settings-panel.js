@@ -1,10 +1,14 @@
 /* Standalone settings view. Bundled inside the SAO client factory. */
+// Generic system-ui stays unquoted; explicit local names remain single families.
+function saoFontFamily(family) {
+  return (family === 'system-ui' ? 'system-ui' : JSON.stringify(family) + ',system-ui') + ',sans-serif';
+}
 // Product preview backgrounds are partitioned into disjoint regions. Each region
 // paints its requested absolute alpha, independently of the surrounding scene.
-function saoPreviewSurface(opacity, blur, material) {
+function saoPreviewSurface(opacity, blur, material, composer = false) {
   const alpha = Math.max(0, Math.min(1, Number(opacity) || 0));
   const requestedBlur = Math.max(0, Math.min(24, Number(blur) || 0));
-  const diffusion = alpha === 0 ? 0 : material === 'frosted' ? Math.max(12, requestedBlur) : requestedBlur;
+  const diffusion = alpha === 0 || composer && alpha === 1 ? 0 : composer ? Math.max(requestedBlur, (material === 'frosted' ? 32 : 24) * alpha) : material === 'frosted' ? Math.max(12, requestedBlur) : requestedBlur;
   return {alpha, filter: diffusion > 0 ? 'blur(' + diffusion + 'px)' : 'none', strength: 4 * alpha * (1 - alpha)};
 }
 function saoPreviewHoleMask(box, holes) {
@@ -44,7 +48,7 @@ function mountSAOSettings(container, api) {
   'use strict';
   const doc = container.ownerDocument;
   const uid = 'sao-settings-' + Math.random().toString(36).slice(2, 10);
-  const defaults = { featureMode: 'all', videoQuality: 'balanced', startup: true, voice: 'kirito', sound: true, volume: 0.65, theme: 'system', fontFamily: '方正兰亭圆_准', accent: '#8CC8F4', surfaceColor: null, windowOpacity: 1, composerOpacity: 0.90, componentOpacity: 0.90, conversationOpacity: 0.50, conversationBlur: 0, glass: 'liquid', opacity: 0.80, headerOpacity: 0.80, rightLinked: true, rightGlass: 'liquid', rightOpacity: 0.70, rightBlur: 0, contextGlass: 'follow', contextOpacity: .80, contextBlur: 0, headerLinked: true, rightHeaderOpacity: 0.80, wallpaper: 'builtin-3', wallpaperScope: 'full', wallOpacity: 1, wallX: 50, wallY: 50, wallScale: 100 };
+  const defaults = { featureMode: 'all', videoQuality: 'balanced', startup: true, voice: 'kirito', sound: true, volume: 0.65, theme: 'system', fontFamily: 'system-ui', accent: '#8CC8F4', surfaceColor: null, windowOpacity: 1, composerGlass: 'liquid', composerOpacity: 0.80, componentOpacity: 0.90, conversationOpacity: 0.50, conversationBlur: 0, glass: 'liquid', opacity: 0.50, headerOpacity: 0.80, rightLinked: true, rightGlass: 'liquid', rightOpacity: 0.70, rightBlur: 0, contextGlass: 'follow', contextOpacity: .80, contextBlur: 0, headerLinked: true, rightHeaderOpacity: 0.80, wallpaper: 'builtin-3', wallpaperScope: 'full', wallOpacity: 1, wallX: 50, wallY: 50, wallScale: 100 };
   let prefs = Object.assign({}, defaults, api.get());
   let disposed = false, unsubscribe = null, pending = 0, operation = 0;
   let hue = 0, saturation = 0.8, brightness = 1, colorExpanded = false, hexDirty = false;
@@ -200,6 +204,7 @@ function mountSAOSettings(container, api) {
 [data-sao-settings] .sao-mini-line{height:5px;border-radius:var(--sao-radius-control);background:color-mix(in srgb,var(--sao-ink) 18%,transparent);width:86%}
 [data-sao-settings] .sao-mini-line + .sao-mini-line{width:65%;margin-top:7px}
 [data-sao-settings] .sao-mini-composer{height:27px;border:1px solid var(--sao-selected-line);border-radius:var(--sao-radius-control);margin-top:16px;padding-inline:10px;display:grid;align-items:center;font-size:10px;font-weight:400;color:var(--sao-muted);position:relative}
+[data-sao-settings] .sao-mini-composer[data-material="liquid"]::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(135deg,#ffffff1f,transparent 52%,#ffffff08);opacity:var(--sao-preview-strength,0)}
 [data-sao-settings] .sao-preview-meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
 [data-sao-settings] .sao-preview-meta span{font-size:12px;color:var(--sao-muted);background:transparent}
 [data-sao-settings] .sao-preview-note{margin-top:10px;font-size:12px;color:var(--sao-muted)}
@@ -264,7 +269,7 @@ ${saoSettingsHostCSS(':is(dialog,[role="dialog"])[data-shortcut-modal="settings"
 <section role="tabpanel" id="${id('panel-appearance')}" aria-labelledby="${id('tab-appearance')}" data-panel="appearance" hidden>
   <div class="sao-section-head"><h3>外观</h3></div>
   <fieldset>${fieldLegend('theme', '明暗模式')}<div class="sao-choices sao-theme-choices">${choice('theme', 'system', '跟随系统', '')}${choice('theme', 'light', '浅色', '')}${choice('theme', 'dark', '深色', '')}</div></fieldset>
-  <div class="sao-font"><div class="sao-field-head"><label class="sao-row-title" for="${id('fontFamily')}">字体</label>${resetSetting('fontFamily', '字体')}</div><div class="sao-font-row"><input id="${id('fontFamily')}" type="text" data-pref="fontFamily" list="${id('local-fonts')}" autocomplete="off" spellcheck="false" placeholder="方正兰亭圆_准" aria-describedby="${id('font-help')} ${id('font-status')}"><button class="sao-btn" type="button" data-action="local-fonts">读取本地字体</button></div><datalist id="${id('local-fonts')}"></datalist><p class="sao-hint" id="${id('font-help')}">可手填本地字体族名称；读取列表需要字体访问权限。</p><p class="sao-hint" id="${id('font-status')}" role="status" aria-live="polite"></p></div>
+  <div class="sao-font"><div class="sao-field-head"><label class="sao-row-title" for="${id('fontFamily')}">字体</label>${resetSetting('fontFamily', '字体')}</div><div class="sao-font-row"><input id="${id('fontFamily')}" type="text" maxlength="160" data-pref="fontFamily" list="${id('local-fonts')}" autocomplete="off" spellcheck="false" placeholder="system-ui（系统默认）" aria-describedby="${id('font-help')} ${id('font-status')}"><button class="sao-btn" type="button" data-action="local-fonts">读取本地字体</button></div><datalist id="${id('local-fonts')}"></datalist><p class="sao-hint" id="${id('font-help')}">默认使用系统字体。可填写其他已安装字体名称，或点击读取列表并授权；点击字体旁的重置可恢复系统默认。插件不包含或下载字体文件。</p><p class="sao-hint" id="${id('font-status')}" role="status" aria-live="polite"></p></div>
   <fieldset>${fieldLegend('accent', '主题色')}<div class="sao-swatches" data-swatches role="radiogroup" aria-label="预设主题色"></div><p class="sao-current-color" data-color-label></p><p class="sao-hint">明亮与深色模式分别记忆主题色。</p>
     <div class="sao-picker" id="${id('picker')}" hidden>
       <div class="sao-picker-grid"><div class="sao-spectrum-wrap"><canvas class="sao-spectrum" width="256" height="256" tabindex="0" role="slider" aria-label="色相与饱和度" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0" aria-describedby="${id('spectrum-help')}"></canvas><span class="sao-color-marker" aria-hidden="true"></span></div><div class="sao-brightness"><div class="sao-brightness-track"><input type="range" id="${id('brightness')}" min="0" max="100" step="1" value="100" aria-label="颜色明度" aria-orientation="vertical"></div><label for="${id('brightness')}">明度</label><output data-brightness-output>100%</output></div></div>
@@ -275,7 +280,10 @@ ${saoSettingsHostCSS(':is(dialog,[role="dialog"])[data-shortcut-modal="settings"
   <fieldset data-surface-colors>${fieldLegend('surfaceColor', '界面底色')}<div class="sao-swatches" data-surface-swatches role="radiogroup" aria-label="界面底色预设"></div><p class="sao-current-color" data-surface-label></p><div data-surface-picker></div></fieldset>
   <p class="sao-hint">透明度：0% 完全不透明，100% 完全透明；透明端点关闭材质模糊与折光。会话背景、顶栏、输入框和内容组件独立调节。</p>
   ${range('windowOpacity', '全局窗口透明度', 0, 100, '%')}
-  ${range('composerOpacity', '输入框透明度', 0, 100, '%')}
+  <fieldset aria-describedby="${id('composer-help')}">${fieldLegend('composerGlass', '输入框玻璃效果')}<p class="sao-hint" id="${id('composer-help')}">独立控制主会话、右栏输入框和提问卡片。液态与磨砂分别记忆透明度，默认均为 20%。</p>
+    <div class="sao-choices sao-compact-choices">${choice('composerGlass', 'liquid', '液态玻璃', '通透折光')}${choice('composerGlass', 'frosted', '磨砂玻璃', '柔和模糊')}</div>
+    ${range('composerOpacity', '输入框透明度', 0, 100, '%')}
+  </fieldset>
   ${range('componentOpacity', '内容组件透明度', 0, 100, '%')}
   <fieldset aria-describedby="${id('conversation-help')}"><legend>会话背景</legend><p class="sao-hint" id="${id('conversation-help')}">整面背景遮罩，独立于局部玻璃。右栏默认同步此处的透明度与模糊。</p>
     ${range('conversationOpacity', '会话背景透明度', 0, 100, '%')}
@@ -283,7 +291,7 @@ ${saoSettingsHostCSS(':is(dialog,[role="dialog"])[data-shortcut-modal="settings"
   </fieldset>
   <fieldset>${fieldLegend('glass', '会话玻璃效果')}<div class="sao-choices sao-glass-choices">${choice('glass', 'off', '关闭', '清晰原色')}${choice('glass', 'frosted', '磨砂玻璃', '柔和模糊')}${choice('glass', 'liquid', '液态玻璃', '通透折光')}</div></fieldset>
   ${range('opacity', '表面透明度', 0, 100, '%')}
-  <p class="sao-hint">表面透明度控制对话框、菜单及浮层背景；全局窗口透明度在此基础上继续减淡。顶栏、输入框和内容组件使用各自滑杆。液态会话顶栏初始透明度 20%，按材质单独记忆。</p>
+  <p class="sao-hint">表面透明度控制对话框、菜单及浮层背景；全局窗口透明度在此基础上继续减淡。液态表面默认透明度 50%。顶栏、输入框和内容组件使用各自滑杆。液态会话顶栏初始透明度 20%，按材质单独记忆。</p>
   ${range('headerOpacity', '会话顶栏透明度', 0, 100, '%')}
   <div class="sao-right-settings">
     ${toggle('rightLinked', '右栏跟随会话', '同步会话背景的透明度、模糊和玻璃效果；关闭后显示右栏独立滑杆。上下文卡片和顶栏在下方单独调节。')}
@@ -600,8 +608,8 @@ ${saoSettingsHostCSS(':is(dialog,[role="dialog"])[data-shortcut-modal="settings"
     if (resized) previewNeedsGeometry = true;
     const {panel, conversation, mini, surface, children} = previewNodes;
     if (panel.hidden) { previewNeedsGeometry = true; return; }
-    const paint = (element, opacity) => {
-      const value = saoPreviewSurface(opacity, prefs.conversationBlur, prefs.glass);
+    const paint = (element, opacity, material = prefs.glass, composer = false) => {
+      const value = saoPreviewSurface(opacity, prefs.conversationBlur, material, composer);
       paintStyle(element, 'background', 'color-mix(in srgb,var(--sao-base) ' + value.alpha * 100 + '%,transparent)');
       paintStyle(element, 'backdrop-filter', value.filter); paintStyle(element, '-webkit-backdrop-filter', value.filter);
       return value;
@@ -611,7 +619,15 @@ ${saoSettingsHostCSS(':is(dialog,[role="dialog"])[data-shortcut-modal="settings"
     if (mini.dataset.glass !== prefs.glass) mini.dataset.glass = prefs.glass;
     paintStyle(surface, '--sao-preview-strength', String(value.strength));
     paintStyle(mini, 'box-shadow', '0 8px 28px color-mix(in srgb,var(--sao-ink) ' + 8 * value.strength + '%,transparent)');
-    for (const {element, key} of children) paint(element, prefs[key]);
+    for (const {element, key} of children) {
+      const composer = key === 'composerOpacity';
+      const material = composer ? prefs.composerGlass : prefs.glass;
+      const childValue = paint(element, prefs[key], material, composer);
+      if (composer) {
+        if (element.dataset.material !== material) element.dataset.material = material;
+        paintStyle(element, '--sao-preview-strength', String(childValue.strength));
+      }
+    }
     if (!previewNeedsGeometry) return;
     previewNeedsGeometry = false;
     // Read every box before writing either mask, so one preview update cannot
@@ -724,9 +740,8 @@ ${saoSettingsHostCSS(':is(dialog,[role="dialog"])[data-shortcut-modal="settings"
     for (const item of presetInputs) item.input.checked = item.value === prefs.accent;
     syncAccent();
     ensureWallCards();
-    const requestedFamily = String(prefs.fontFamily || defaults.fontFamily).trim();
-    const family = requestedFamily === '方正兰亭圆_准' ? 'SAO Local Rounded' : requestedFamily;
-    paintStyle(root, 'font-family', startupOnly ? 'inherit' : '"' + family.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '",system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif');
+    const family = String(prefs.fontFamily || defaults.fontFamily).trim();
+    paintStyle(root, 'font-family', startupOnly ? 'inherit' : saoFontFamily(family));
     syncPreview();
     const wall = wallpapers().find(item => item.id === prefs.wallpaper);
     const previewImage = find('.sao-scene-wall img');

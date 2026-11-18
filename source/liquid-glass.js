@@ -134,15 +134,16 @@ function createSAOLiquidGlass() {
     float aa = 0.5 * max(fwidth(d), footprint);
     float mask = 1.0 - smoothstep(-aa, aa, d);
     if (mask < 0.001) discard;
+    float depth = max(0.0, -d);
+    float shoulder = 1.0 - smoothstep(0.0, bevel.y, depth);
+    float diffused = step(0.5, edgeOnly);
+    // The native diffused center owns its pixels. Exit after derivatives, before
+    // four normal-distance evaluations and all wallpaper texture reads.
+    if (edgeOnly > 0.5 && shoulder < 0.001) discard;
     vec2 stepSize = pixelSize * 0.5;
     vec2 gradient = vec2((shape(p + vec2(stepSize.x, 0.0)) - shape(p - vec2(stepSize.x, 0.0))) / pixelSize.x,
                          (shape(p + vec2(0.0, stepSize.y)) - shape(p - vec2(0.0, stepSize.y))) / pixelSize.y);
     vec2 outward = gradient / max(length(gradient), 0.0001);
-    float depth = max(0.0, -d);
-    float shoulder = 1.0 - smoothstep(0.0, bevel.y, depth);
-    // A frosted/continuous scene already owns its center. Avoid all texture work
-    // there, rather than shading pixels that would be multiplied to zero later.
-    if (edgeOnly > 0.5 && shoulder < 0.001) discard;
     // Independently derived convex quartic cross-section h(s)=(1-(1-s)^4)^.25.
     // Its derivative joins a truly flat center, unlike a spherical whole-card
     // magnifier. Clamp only the grazing tip, below the backing-pixel AA width.
@@ -152,14 +153,14 @@ function createSAOLiquidGlass() {
     vec3 normal = normalize(vec3(outward * slope, 1.0));
     vec3 ray = refract(vec3(0.0, 0.0, -1.0), normal, 1.0 / 1.5);
     float edgeFade = smoothstep(0.0, max(1.5, footprint * 1.5), depth);
-    float thickness = min(42.0, bevel.x * 2.4);
+    float thickness = mix(min(42.0, bevel.x * 2.4), min(24.0, bevel.x * 1.2), diffused);
     vec2 bend = ray.xy / max(0.35, -ray.z) * thickness * edgeFade;
     vec2 screen = origin + local + bend;
     vec3 refracted = sampleScene(screen);
     float edge = 1.0 - smoothstep(0.0, bevel.x, depth);
     // Dispersion is confined to the curved rim: at most two extra reads in this
     // band, with total red-to-blue separation <=0.85 CSS px, never on DOM text.
-    float dispersion = min(0.425, bevel.x * 0.0225) * edge * edgeFade;
+    float dispersion = min(mix(0.425, 0.18, diffused), bevel.x * 0.0225) * edge * edgeFade;
     if (dispersion > 0.04) {
       vec2 split = outward * dispersion;
       refracted.r = sampleScene(screen + split).r;
@@ -171,17 +172,20 @@ function createSAOLiquidGlass() {
     float fresnel = 0.04 + 0.96 * pow(1.0 - normal.z, 5.0);
     // A grazing reflection belongs to a light direction, not every point on
     // the contour. The old constant crest/fresnel tint painted a white frame.
-    float glint = pow(toward, 6.0) + 0.16 * pow(away, 8.0);
+    // Diffused reading surfaces need a broad, local glint rather than an
+    // all-around copy of sharp wallpaper above their native blur. Other full
+    // lenses retain their existing light profile and transmitted center.
+    float glint = pow(toward, mix(6.0, 4.0, diffused)) + mix(0.16, 0.10, diffused) * pow(away, 8.0);
     float rim = glint * edge * edgeFade;
     float shadow = pow(away, 2.0) * edge * edgeFade;
-    float crestWidth = max(0.8, footprint * 0.8);
-    float crestDepth = max(1.3, footprint * 1.1);
+    float crestWidth = max(mix(0.8, 1.6, diffused), footprint * mix(0.8, 1.25, diffused));
+    float crestDepth = max(mix(1.3, 2.3, diffused), footprint * mix(1.1, 1.6, diffused));
     float crest = exp(-pow((depth - crestDepth) / crestWidth, 2.0)) * edgeFade;
     float echo = exp(-pow((depth - bevel.x * 0.55) / max(1.2, bevel.x * 0.15), 2.0));
     // Keep the refracted environment's hue. Bounded reflection approaches the
     // illuminant without adding/clipping the same white energy around the rim.
     vec3 reflection = mix(refracted, vec3(1.0), mix(0.45, 0.32, dark));
-    vec3 optical = refracted * (1.0 - shadow * 0.10 - echo * away * 0.018);
+    vec3 optical = refracted * (1.0 - shadow * mix(0.10, 0.035, diffused) - echo * away * 0.018 * (1.0 - diffused));
     optical = mix(optical, reflection, fresnel * edgeFade * glint * 0.24);
     float highlight = rim * 0.22 + crest * glint * 0.38 + echo * pow(toward, 4.0) * 0.045;
     optical = mix(optical, vec3(1.0), clamp(highlight, 0.0, 0.6));
@@ -190,7 +194,12 @@ function createSAOLiquidGlass() {
     float strength = 4.0 * opacity * (1.0 - opacity);
     float alpha = mask * strength * (0.035 + shoulder * 0.07 + edge * edgeFade * 0.12
       + crest * glint * 0.24 + rim * 0.06);
-    alpha *= mix(1.0, shoulder, edgeOnly);
+    // At the outer contour a diffused surface must contribute NO sharp texture:
+    // its native fill/blur already defines that edge. A narrower inner bevel
+    // transmits quietly and a soft directional crest supplies the glass cue.
+    float readingAlpha = mask * strength * edgeFade * shoulder *
+      (edge * 0.055 + crest * glint * 0.34 + rim * 0.10);
+    alpha = mix(alpha, readingAlpha, diffused);
     // Match the premultiplied drawing buffer used by GL -> 2D presentation.
     color = vec4(clamp(optical, 0.0, 1.0) * alpha, alpha);
   }`;
@@ -544,8 +553,8 @@ function createSAOLiquidGlass() {
         gl.uniform4f(uniforms.radiiX, corners[0][0], corners[1][0], corners[2][0], corners[3][0]);
         gl.uniform4f(uniforms.radiiY, corners[0][1], corners[1][1], corners[2][1], corners[3][1]);
         const half = Math.min(rect.width, rect.height) * 0.5;
-        gl.uniform2f(uniforms.bevel, Math.max(1, Math.min(24, half * 0.30)),
-          Math.max(1, Math.min(38, half * 0.50)));
+        gl.uniform2f(uniforms.bevel, Math.max(1, Math.min(edgeOnly ? 12 : 24, half * (edgeOnly ? 0.20 : 0.30))),
+          Math.max(1, Math.min(edgeOnly ? 18 : 38, half * (edgeOnly ? 0.32 : 0.50))));
         gl.drawArrays(gl.TRIANGLES, 0, 3);
         if (entry.canvas.width !== width) entry.canvas.width = width;
         if (entry.canvas.height !== height) entry.canvas.height = height;

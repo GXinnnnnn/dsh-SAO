@@ -246,7 +246,7 @@ test('glass settings stay translucent and operable in both themes and narrow pan
     });
     assert.notEqual(live.before, live.after); assert.equal(live.value, .37, 'range persists and updates real preview');
     await page.locator('[data-reset-setting="opacity"]').click();
-    assert.equal(await page.evaluate(() => api.get().opacity), .8, 'per-field reset remains usable');
+    assert.equal(await page.evaluate(() => api.get().opacity), .5, 'per-field reset remains usable');
     await page.locator('[data-pref="rightLinked"]').uncheck();
     assert.equal(await page.locator('[data-right-controls]').isVisible(), true, 'independent controls remain reachable');
     await page.locator('[data-tab="startup"]').click();

@@ -30,7 +30,7 @@ function applySAOControlStates(ctx) {
   // unknown data-disabled/data-danger values conservative; explicit false is OK.
   // Native menus, SAO settings and every non-conversation tab keep their owner
   // styles, even when an ARIA/data-state button fallback would otherwise match.
-  const blocked = ':is(:disabled,[aria-disabled="true"],[data-disabled]:not([data-disabled="false"]),[inert],[data-danger]:not([data-danger="false"]),[data-variant="danger"],[data-variant="destructive"],[data-variant="error"],[data-tone="danger"],[data-tone="error"],[data-status="error"],[data-state="error"],[data-state="failed"],[aria-invalid="true"],[class*="_danger_"],[class*="_destructive_"],[role="menu"],[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[data-sao-settings],[role="tab"]:not([data-slot="conversation.header"] [data-conversation-tabs]>[role="tab"]))';
+  const blocked = ':is(:disabled,[aria-disabled="true"],[data-disabled]:not([data-disabled="false"]),[inert],[data-danger]:not([data-danger="false"]),[data-variant="danger"],[data-variant="destructive"],[data-variant="error"],[data-tone="danger"],[data-tone="error"],[data-status="error"],[data-state="error"],[data-state="failed"],[aria-invalid="true"],[class*="_danger_"],[class*="_destructive_"],[role="menu"],[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"],[data-sao-settings],[data-question-key],[role="tab"]:not([data-slot="conversation.header"] [data-conversation-tabs]>[role="tab"]))';
   const safe = `:not(${blocked}):not(:is(${blocked} *))`;
   const scope = `html[${marker}="all"]`;
   const nativePill = 'button._pill_rs966_1._interactive_rs966_16';
@@ -58,6 +58,14 @@ function applySAOControlStates(ctx) {
   // ConversationRoot row, so pills cannot hang below its header paint box.
   const conversationRow = `${scope} [data-slot="conversation.header"] header div:has(>[data-conversation-tabs][role="tablist"])`;
   const material = `${scope} [data-sao-material]:is([data-sao-material="liquid"],[data-sao-material="frosted"]):not([data-sao-surface="joined"])${safe}::before`;
+
+  // Native QuestionComposer's outer row owns selection. Its inner ARIA button
+  // must not receive the generic compact-control rectangle as a second layer.
+  const question = `${scope} [data-question-key] > section`;
+  const questionOptions = `${question} [data-question-scroll] > :is([role="radiogroup"],[role="group"])`;
+  const questionRow = `${questionOptions} > [data-option-row]`;
+  const questionCustom = `${questionOptions} > div:has(>div>textarea)`;
+  const questionBlock = `${questionOptions} > div:has(>textarea)`;
 
   style.textContent = `
 ${scope}{
@@ -147,6 +155,29 @@ ${conversationControl}${selected}:active{background:var(--sao-view-selected-down
 /* The host underline must not add a second lower edge to the circular stroke. */
 ${conversationTabBox}::after{display:none!important;background-color:transparent!important}
 @media(prefers-reduced-motion:reduce){${conversationControl}{transition:none!important}}
+/* Question rows share one rounded paint box, including descriptions and the
+ * custom answer. The field's hidden mirror retains native type/padding/height. */
+${question}{border-radius:24px!important;corner-shape:round!important;color:var(--dsw-alias-label-primary,CanvasText)}
+${questionRow},${questionCustom},${questionBlock}{border-radius:14px!important;corner-shape:round!important;border-color:color-mix(in srgb,var(--dsw-alias-label-primary,CanvasText) 10%,transparent)!important;background:color-mix(in srgb,var(--dsw-alias-bg-base,Canvas) 14%,transparent)!important;box-shadow:none!important}
+${questionRow}>button:is([role="radio"],[role="checkbox"]){border-radius:inherit!important;corner-shape:round!important;background:transparent!important;box-shadow:none!important}
+${questionRow}:has(>button[aria-checked="true"]){background:color-mix(in srgb,var(--dsw-alias-brand-primary,Highlight) 18%,var(--dsw-alias-bg-base,Canvas) 12%)!important;border-color:color-mix(in srgb,var(--dsw-alias-brand-primary,Highlight) 32%,transparent)!important}
+${questionOptions}:not(:has(>[data-option-row]>button[role="radio"][aria-checked="true"]))>div:has(>div>textarea:not(:placeholder-shown)),${questionBlock}:has(>textarea:not(:placeholder-shown)){background:color-mix(in srgb,var(--dsw-alias-brand-primary,Highlight) 18%,var(--dsw-alias-bg-base,Canvas) 12%)!important;border-color:color-mix(in srgb,var(--dsw-alias-brand-primary,Highlight) 32%,transparent)!important}
+${questionCustom}:focus-within,${questionBlock}:focus-within{border-color:var(--sao-control-focus)!important}
+${question} textarea{border-radius:inherit!important;color:var(--dsw-alias-label-primary,CanvasText)!important;caret-color:var(--dsw-alias-brand-primary,Highlight)}
+${question} :is(header,footer) button{border-radius:999px!important;corner-shape:round!important}
+${question} button:focus-visible,${question} textarea:focus-visible{outline:2px solid var(--sao-control-focus)!important;outline-offset:-2px!important}
+@media(hover:hover) and (forced-colors:none){
+  ${questionRow}:has(>button:is([role="radio"],[role="checkbox"]):not(:disabled)):hover,${questionCustom}:has(textarea:not(:disabled)):hover,${questionBlock}:has(textarea:not(:disabled)):hover{background:color-mix(in srgb,var(--dsw-alias-brand-primary,Highlight) 9%,var(--dsw-alias-bg-base,Canvas) 18%)!important}
+  ${questionRow}:has(>button[aria-checked="true"]:not(:disabled)):hover{background:color-mix(in srgb,var(--dsw-alias-brand-primary,Highlight) 22%,var(--dsw-alias-bg-base,Canvas) 18%)!important}
+}
+@media(prefers-reduced-motion:reduce){${questionRow},${questionCustom},${questionBlock}{transition:none!important}}
+@media(forced-colors:active){
+  ${questionRow},${questionCustom},${questionBlock}{background:Canvas!important;color:CanvasText!important;border-color:ButtonText!important}
+  ${question}{--dsw-alias-label-primary:CanvasText;--sao-control-focus:Highlight}
+  ${questionCustom}:focus-within,${questionBlock}:focus-within{border-color:Highlight!important}
+  ${questionRow}:has(>button[aria-checked="true"]),${questionOptions}:not(:has(>[data-option-row]>button[role="radio"][aria-checked="true"]))>div:has(>div>textarea:not(:placeholder-shown)),${questionBlock}:has(>textarea:not(:placeholder-shown)){--dsw-alias-label-primary:HighlightText;background:Highlight!important;color:HighlightText!important;border-color:Highlight!important}
+  ${question} button:focus-visible,${question} textarea:focus-visible{outline:2px solid currentColor!important}
+}
 /* Existing material fill/blur/opacity stay under appearance.js ownership.
    The two edge lights scale down to zero at fully clear/opaque surfaces. */
 ${material}{box-shadow:inset 0 1px 0 color-mix(in srgb,white calc(32% * var(--sao-optical-strength,1)),transparent),inset 0 -1px 0 color-mix(in srgb,var(--sao-control-ink) calc(18% * var(--sao-optical-strength,1)),transparent),inset 0 0 0 1px color-mix(in srgb,var(--sao-control-ink) calc(10% * var(--sao-optical-strength,1)),transparent)!important}

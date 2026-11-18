@@ -84,7 +84,7 @@ This plugin uses its own rounded-boundary mask, independently derived convex qua
 
 ## Fonts, runtime and other rights
 
-The client uses host-provided React and the DSH runtime; it does not bundle either. The default font name is 方正兰亭圆_准, resolved through locally installed families 方正兰亭圆_GBK_准 / `FZLanTingYuan-M-GBK`. No font files are copied, bundled or redistributed. Referring to installed fonts grants no font license.
+The client uses host-provided React and the DSH runtime; it does not bundle either. The default font uses the system-ui generic family with a sans-serif fallback; no named third-party font is preferred. Users can select other locally installed families. No font files are copied, bundled, downloaded or redistributed. Referring to installed fonts grants no font license.
 
 SAO / Sword Art Online character names and related marks belong to their respective owners. This fan project is not affiliated with or endorsed by those owners, GPBeta, or DeepSeek.
 
