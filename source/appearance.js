@@ -6,7 +6,7 @@ function applySAOAppearance(ctx, React, builtins) {
   window[instanceKey]?.dispose?.();
   // Retire DOM left by versions that did not expose a disposable controller.
   for (const el of document.querySelectorAll('style[data-sao-appearance],style[data-sao-palette],[data-sao-wallpaper],[data-sao-liquid]')) el.remove();
-  const materialAttributes = ['data-sao-material','data-sao-positioned','data-sao-surface','data-sao-zone','data-sao-core-surface','data-sao-backdrop'];
+  const materialAttributes = ['data-sao-material','data-sao-positioned','data-sao-surface','data-sao-zone','data-sao-core-surface','data-sao-backdrop','data-sao-composer-menu'];
   for (const el of document.querySelectorAll('[data-sao-context]')) el.removeAttribute('data-sao-context');
   for (const el of document.querySelectorAll('[data-sao-component]')) el.removeAttribute('data-sao-component');
   for (const el of document.querySelectorAll('[data-sao-material],[data-sao-core-surface]')) for (const attr of materialAttributes) el.removeAttribute(attr);
@@ -504,10 +504,14 @@ function applySAOAppearance(ctx, React, builtins) {
   const rightHeaderSelector = '[data-rightbar-col] [data-sidebar-right-panel] [data-dockkit-strip]';
   const rightBodySelector = '[data-rightbar-col] [data-sidebar-right-panel] [data-dockkit-host="dock"] > [data-dockkit-content] > div:has(>[data-dockkit-strip]) + div';
   const sidebarSelectors = saoBetterSidebarSelectors();
+  // These are sibling cards in the native input dock, not nested inputs.
+  // Select only the actual paint host; outer goal/queue docks own layout.
+  const composerStackSelector = '[data-slot="conversation.input.dock"] :is([data-goal-bar] > div,section[data-testid="todo-panel"],[data-queue-dock] > div)';
+  const composerStackRootSelector = '[data-slot="conversation.input.dock"] :is([data-goal-bar],section[data-testid="todo-panel"],[data-queue-dock])';
   const componentSelector = '[data-changed-files],[data-presented-file],[data-team-panel],[data-testid="todo-panel"],section[data-turn-trigger],[data-menu-material]:has(>ul[aria-label="后台任务"]),[data-menu-material]:has(>ul[aria-label="Background jobs"]),' + sidebarSelectors.components;
   const questionCardSelector = '[data-question-key] > section';
   const surfaceSelectors = [
-    questionCardSelector, '[data-composer-card]', sidebarSelectors.composers,
+    questionCardSelector, '[data-composer-card]', composerStackSelector, sidebarSelectors.composers,
     '[data-slot="conversation.header"] > header',
     '[data-slot="rightbar.session"] > *',
     rightHeaderSelector, rightBodySelector, contextCardSelector,
@@ -536,6 +540,19 @@ function applySAOAppearance(ctx, React, builtins) {
       return !!backing?.closest('[data-sao-wall-column]') && !backing.closest(windowSelector + ',[data-sao-browser-pane]');
     });
   }
+  // ModelSelect portals its MenuSurface to body. Follow the native ARIA owner
+  // and shared anchor token, including loading/model/effort panes; labels and
+  // transient menu contents are deliberately not used as identifiers.
+  function composerMenuOwners() {
+    const owners = new Map();
+    for (const trigger of document.querySelectorAll('[data-slot="conversation.input.model"] button[aria-haspopup="menu"][aria-expanded="true"][aria-controls]')) {
+      const anchor = trigger.style.getPropertyValue('--dsh-model-anchor');
+      if (!anchor) continue;
+      const menu = document.getElementById(trigger.getAttribute('aria-controls'));
+      if (menu?.matches('[data-menu-material]') && menu.style.getPropertyValue('--dsh-model-anchor') === anchor) owners.set(menu,trigger);
+    }
+    return owners;
+  }
   function chooseSurfaces() {
     const windows = [...document.querySelectorAll(windowSelector)];
     const nodes = [...windows,...document.querySelectorAll(surfaceSelectors.join(','))];
@@ -547,7 +564,10 @@ function applySAOAppearance(ctx, React, builtins) {
       if (card) nodes.push(card);
     }
     const unique = [...new Set(nodes)];
-    return unique.filter(el => el instanceof HTMLElement && !el.closest('[hidden],[aria-hidden="true"]') && !el.matches(excluded) && !el.matches(componentSelector) && !el.closest('#sao-startup,[data-whale],[data-pet],[data-sao-browser-pane]') && el.getBoundingClientRect().width > 0 && (windows.includes(el) || getComputedStyle(el).visibility === 'visible') && !(el.matches('[data-sidebar-right-panel], [data-slot="rightbar.session"] > *') && unique.some(inner => inner !== el && el.contains(inner)))).filter((el,index) => windows.includes(el) || index < windows.length + 12);
+    // Known input-dock cards do not consume the ordinary 12-surface budget.
+    // The optical renderer keeps its own unchanged 12-host GPU limit.
+    let coreCount = 0;
+    return unique.filter(el => el instanceof HTMLElement && !el.closest('[hidden],[aria-hidden="true"]') && !el.matches(excluded) && (!el.matches(componentSelector) || el.matches(composerStackSelector)) && !el.closest('#sao-startup,[data-whale],[data-pet],[data-sao-browser-pane]') && el.getBoundingClientRect().width > 0 && (windows.includes(el) || getComputedStyle(el).visibility === 'visible') && !(el.matches('[data-sidebar-right-panel], [data-slot="rightbar.session"] > *') && unique.some(inner => inner !== el && el.contains(inner)))).filter(el => windows.includes(el) || el.matches(composerStackSelector) || coreCount++ < 12);
   }
   function applyTokens() {
     if (preferences.featureMode === 'startup-only') { paletteStyle.remove(); return; }
@@ -672,7 +692,7 @@ ${background.parentElement ? `[data-sao-wall-frame]{isolation:isolate}[data-sao-
 [data-sao-zone="right"]{--sao-surface-alpha:${Math.round(rightOpacity*100)}%;--sao-surface-blur:0px;--sao-surface-filter:none}
 [data-sao-zone="context"]{--sao-surface-alpha:${contextLayers.cardOpacity*100}%;--sao-surface-filter:${filter(p.contextOpacity,p.contextBlur)};--sao-frost-filter:${filter(p.contextOpacity,p.contextBlur,true)};--sao-optical-strength:${4*p.contextOpacity*(1-p.contextOpacity)}}
 [data-sao-zone="composer"]{--sao-surface-alpha:${composerLayers.cardOpacity*100}%;--sao-surface-filter:${composerBackdropFilter(p.composerOpacity,blur)};--sao-frost-filter:${composerBackdropFilter(p.composerOpacity,blur,true)};--sao-optical-strength:${4*p.composerOpacity*(1-p.composerOpacity)}}
-[data-sao-wall-right] [data-sao-zone="composer"]{--sao-surface-alpha:${rightComposerLayers.cardOpacity*100}%;--sao-surface-filter:${composerBackdropFilter(p.composerOpacity,rightBlur)};--sao-frost-filter:${composerBackdropFilter(p.composerOpacity,rightBlur,true)}}
+:is([data-sao-wall-right] [data-sao-zone="composer"],[data-sao-zone="composer"][data-sao-composer-menu="right"]){--sao-surface-alpha:${rightComposerLayers.cardOpacity*100}%;--sao-surface-filter:${composerBackdropFilter(p.composerOpacity,rightBlur)};--sao-frost-filter:${composerBackdropFilter(p.composerOpacity,rightBlur,true)}}
 [data-sao-zone="header"]{--sao-surface-alpha:${headerLayers.cardOpacity*100}%;--sao-surface-filter:${filter(p.headerOpacity,blur)};--sao-frost-filter:${filter(p.headerOpacity,blur,true)};--sao-optical-strength:${4*p.headerOpacity*(1-p.headerOpacity)}}
 [data-sao-zone="header-right"]{--sao-surface-alpha:${rightHeaderLayers.cardOpacity*100}%;--sao-surface-filter:${filter(rightHeaderAlpha,rightBlur)};--sao-frost-filter:${filter(rightHeaderAlpha,rightBlur,true)};--sao-optical-strength:${4*rightHeaderAlpha*(1-rightHeaderAlpha)}}
 [data-sao-zone="window"]{--sao-surface-alpha:${windowAlpha*100}%;--sao-surface-filter:none;--sao-frost-filter:${filter(windowAlpha,0,true)};--sao-optical-strength:${4*windowAlpha*(1-windowAlpha)};color:var(--dsw-alias-label-primary)!important}
@@ -743,12 +763,17 @@ ${saoSettingsHostCSS(settingsDialogSelector)}
 ${saoBetterSidebarCSS(materialBase)}
 `;
     writeStyle();
+    const composerMenus = composerMenuOwners();
     const isWindow = el => el.matches(windowSelector);
     const isHeader = el => el.matches('[data-slot="conversation.header"] > header');
     const isRightHeader = el => el.matches(rightHeaderSelector);
-    const isComposer = el => el.matches('[data-composer-card],' + questionCardSelector + ',' + sidebarSelectors.composers) || !!el.querySelector(':scope > [data-slot="conversation.input.attachments"],:scope > [data-slot="conversation.input.overlay"]');
-    const isRight = el => !isWindow(el) && !!el.closest('[data-rightbar-col],[data-slot="rightbar"],[data-slot="rightbar.session"]');
+    const isComposer = el => composerMenus.has(el) || el.matches(composerStackSelector) || el.matches('[data-composer-card],' + questionCardSelector + ',' + sidebarSelectors.composers) || !!el.querySelector(':scope > [data-slot="conversation.input.attachments"],:scope > [data-slot="conversation.input.overlay"]');
+    const isRight = el => !!(composerMenus.get(el) || (!isWindow(el) ? el : null))?.closest('[data-rightbar-col],[data-slot="rightbar"],[data-slot="rightbar.session"]');
     const surfaceMode = el => isContextCard(el) ? contextGlass : isComposer(el) ? p.composerGlass : isRight(el) ? rightGlass : p.glass;
+    // Composer-owned portals retain native window geometry/backdrop safety,
+    // while material, reading alpha and diffusion follow their input owner.
+    const surfaceZone = el => isContextCard(el) ? 'context' : isComposer(el) ? 'composer' : isWindow(el) ? 'window' : isRightHeader(el) ? 'header-right' : isHeader(el) ? 'header' : isRight(el) ? 'right' : 'conversation';
+    const surfaceOpacity = el => isComposer(el) ? p.composerOpacity : isWindow(el) ? windowAlpha : isRightHeader(el) ? (p.headerLinked?p.headerOpacity:p.rightHeaderOpacity) : isHeader(el) ? p.headerOpacity : isRight(el) ? rightOpacity : p.opacity;
     // Native settings own one CSS glass shell across every registered category.
     const surfaces = glass ? chooseSurfaces().filter(el => !el.matches(settingsDialogSelector) && surfaceMode(el) !== 'off' && (!isRight(el) || isRightHeader(el) || isComposer(el) || isContextCard(el))) : [];
     const pageBackedWindows = new Set(surfaces.filter(el => isWindow(el) && !el.matches(settingsDialogSelector) && !windowUsesWallpaper(el)));
@@ -756,13 +781,20 @@ ${saoBetterSidebarCSS(materialBase)}
     let contextShapeChanged = false;
     for (const el of new Set([...touched,...document.querySelectorAll('[data-sao-material]')])) if (!surfaces.includes(el)) { if (isContextCard(el)) contextShapeChanged = true; for (const attr of materialAttributes) el.removeAttribute(attr); el.style.removeProperty('--sao-surface-alpha'); touched.delete(el); }
     for (const el of surfaces) {
+      // Remove old component paint before measuring native corners for the mask.
+      if (isComposer(el) && el.hasAttribute('data-sao-component')) { el.removeAttribute('data-sao-component'); el.style.removeProperty('--sao-component-alpha'); componentTouched.delete(el); }
       if (!el.hasAttribute('data-sao-material') && getComputedStyle(el).position === 'static') el.setAttribute('data-sao-positioned','');
       if (el.getAttribute('data-sao-material') !== surfaceMode(el)) el.setAttribute('data-sao-material', surfaceMode(el));
-      const zone = isContextCard(el) ? 'context' : isWindow(el) ? 'window' : isRightHeader(el) ? 'header-right' : isHeader(el) ? 'header' : isComposer(el) ? 'composer' : isRight(el) ? 'right' : 'conversation'; if (el.getAttribute('data-sao-zone') !== zone) el.setAttribute('data-sao-zone', zone);
+      const zone = surfaceZone(el); if (el.getAttribute('data-sao-zone') !== zone) el.setAttribute('data-sao-zone', zone);
       if (pageBackedWindows.has(el)) { if (el.getAttribute('data-sao-backdrop') !== 'page') el.setAttribute('data-sao-backdrop','page'); }
       else if (el.hasAttribute('data-sao-backdrop')) el.removeAttribute('data-sao-backdrop');
       if (zone !== 'conversation' && el.style.getPropertyValue('--sao-surface-alpha')) el.style.removeProperty('--sao-surface-alpha');
-      const type = (isHeader(el) || isRightHeader(el) || el.matches(rightBodySelector) || el.matches('[data-dockkit-content],[data-dockkit-empty],[data-sidebar-right-panel]')) ? 'joined' : 'floating'; if (el.getAttribute('data-sao-surface') !== type) { if (isContextCard(el)) contextShapeChanged = true; el.setAttribute('data-sao-surface', type); }
+      if (composerMenus.has(el)) {
+        const owner = isRight(el) ? 'right' : 'main';
+        if (el.getAttribute('data-sao-composer-menu') !== owner) el.setAttribute('data-sao-composer-menu',owner);
+      } else if (el.hasAttribute('data-sao-composer-menu')) el.removeAttribute('data-sao-composer-menu');
+      // Keep native goal/todo corners and the queue's square attached bottom.
+      const type = el.matches(composerStackSelector) ? 'composer-stack' : (isHeader(el) || isRightHeader(el) || el.matches(rightBodySelector) || el.matches('[data-dockkit-content],[data-dockkit-empty],[data-sidebar-right-panel]')) ? 'joined' : 'floating'; if (el.getAttribute('data-sao-surface') !== type) { if (isContextCard(el)) contextShapeChanged = true; el.setAttribute('data-sao-surface', type); }
       touched.add(el);
     }
     if (contextShapeChanged) updateContextRoots();
@@ -791,7 +823,7 @@ ${saoBetterSidebarCSS(materialBase)}
       if (polygon.length>=3) (right ? rightSurfacePaths : conversationSurfacePaths).push(polygon);
     }
     const radius = wallHost ? getComputedStyle(wallHost).borderTopLeftRadius : '0px';
-    const components = [...document.querySelectorAll(componentSelector)].filter(el => !el.closest('[data-sao-browser-pane]') && !el.hasAttribute('data-sao-right-root'));
+    const components = [...document.querySelectorAll(componentSelector)].filter(el => !el.matches(composerStackSelector) && !el.closest('[data-sao-browser-pane]') && !el.hasAttribute('data-sao-right-root'));
     for (const el of componentTouched) if (!components.includes(el)) { el.removeAttribute('data-sao-component'); el.style.removeProperty('--sao-component-alpha'); componentTouched.delete(el); }
     for (const el of components) { if (!el.hasAttribute('data-sao-component')) el.setAttribute('data-sao-component',''); componentTouched.add(el); }
     for (const el of components) {
@@ -829,7 +861,7 @@ ${saoBetterSidebarCSS(materialBase)}
     // wallpaper through it. A composer replaces its scene with a full-alpha
     // reading layer: its optical samples need that alpha too. Passing zero here
     // reintroduced raw dark wallpaper as a contour above the CSS input fill.
-    const surfaceBackgrounds = new Map(liquidSurfaces.filter(el => el !== rightBackdrop && (isConversationSurface(el) || isRight(el) && rightBounds)).map(el => [el,{opacity:isComposer(el) ? p.composerOpacity : surfaceLayers.get(el)?.continuous === false ? 0 : isRight(el) ? rightOpacity : p.conversationOpacity,color:isComposer(el) ? materialColor(getComputedStyle(el).getPropertyValue('--sao-material-base')) : isRight(el) && p.wallpaperScope === 'conversation' ? scopedBase : sceneColor(),bounds:isRight(el) ? rightBounds : conversationBounds}]));
+    const surfaceBackgrounds = new Map(liquidSurfaces.filter(el => el !== rightBackdrop && (isComposer(el) || isConversationSurface(el) || isRight(el) && rightBounds)).map(el => [el,{opacity:isComposer(el) ? p.composerOpacity : surfaceLayers.get(el)?.continuous === false ? 0 : isRight(el) ? rightOpacity : p.conversationOpacity,color:isComposer(el) ? materialColor(getComputedStyle(el).getPropertyValue('--sao-material-base')) : isRight(el) && p.wallpaperScope === 'conversation' ? scopedBase : sceneColor(),bounds:isRight(el) ? rightBounds : conversationBounds}]));
     // Open the two optical edges at the join as well: removing a CSS border
     // alone would leave a refracted vertical bevel between the columns.
     const surfaceOpenEdges = new Map();
@@ -837,20 +869,23 @@ ${saoBetterSidebarCSS(materialBase)}
       if (host === rightBackdrop || isRightHeader(host) && host.closest('[data-dockkit-host="dock"][data-dockkit-column="0"]')) surfaceOpenEdges.set(host,{left:true});
       else if (isHeader(host)) surfaceOpenEdges.set(host,{right:true});
     }
-    liquid.update({ surfaceOpenEdges, enabled: liquidSurfaces.length > 0, surfaces: liquidSurfaces, edgeOnlySurfaces: new Set([rightBackdrop,...liquidSurfaces.filter(el => isComposer(el) || isContextCard(el) && (p.contextBlur > 0 || rightBlur > 0 || rightGlass === 'frosted'))]), surfaceOpacities: new Map(liquidSurfaces.map(el => [el, el === rightBackdrop ? rightOpacity : surfaceLayers.has(el) ? surfaceLayers.get(el).cardOpacity : isWindow(el) ? windowAlpha : isRightHeader(el) ? (p.headerLinked?p.headerOpacity:p.rightHeaderOpacity) : isHeader(el) ? p.headerOpacity : isComposer(el) ? p.composerOpacity : isRight(el) ? rightOpacity : p.opacity])), surfaceBackgrounds, baseColor:scopedBase, image: imageReady ? image : null, position: { x: p.wallX, y: p.wallY, scale: p.wallScale }, bounds:imageBounds, clipWallpaper:p.wallpaperScope === 'conversation', wallpaperExclusion:p.wallpaperScope === 'conversation' ? rightBounds : null, wallOpacity: p.wallOpacity, opacity: p.opacity });
+    liquid.update({ surfaceOpenEdges, enabled: liquidSurfaces.length > 0, surfaces: liquidSurfaces, edgeOnlySurfaces: new Set([rightBackdrop,...liquidSurfaces.filter(el => isComposer(el) || isContextCard(el) && (p.contextBlur > 0 || rightBlur > 0 || rightGlass === 'frosted'))]), surfaceOpacities: new Map(liquidSurfaces.map(el => [el, el === rightBackdrop ? rightOpacity : surfaceLayers.has(el) ? surfaceLayers.get(el).cardOpacity : surfaceOpacity(el)])), surfaceBackgrounds, baseColor:scopedBase, image: imageReady ? image : null, position: { x: p.wallX, y: p.wallY, scale: p.wallScale }, bounds:imageBounds, clipWallpaper:p.wallpaperScope === 'conversation', wallpaperExclusion:p.wallpaperScope === 'conversation' ? rightBounds : null, wallOpacity: p.wallOpacity, opacity: p.opacity });
   }
   image.onload = () => { imageReady = true; schedule(); };
   image.onerror = () => { imageReady = false; notice = '壁纸载入失败，请重新选择或上传'; notify(); };
   function schedule() { if (!disposed && !document.hidden && !queued) queued = requestAnimationFrame(() => { queued = 0; sync(); }); }
-  const structure = '[data-sao-settings],[data-slot],[data-dockkit-content],[data-dockkit-empty],[data-dockkit-strip],[data-sidebar-right-panel],[data-sao-material],' + windowSelector + ',' + componentSelector + ',' + contextRootSelector + ',' + contextCardSelector + ',' + rightPaneSelector + ',' + browserRootSelector + ',' + questionCardSelector + ',[data-composer-card],' + sidebarSelectors.composers;
+  const structure = '[data-sao-settings],[data-slot],[data-dockkit-content],[data-dockkit-empty],[data-dockkit-strip],[data-sidebar-right-panel],[data-sao-material],' + windowSelector + ',' + componentSelector + ',' + contextRootSelector + ',' + contextCardSelector + ',' + rightPaneSelector + ',' + browserRootSelector + ',' + questionCardSelector + ',' + composerStackSelector + ',[data-composer-card],' + sidebarSelectors.composers;
   const observer = new MutationObserver(records => {
     if (records.some(r => {
+      // Cover native collapse/edit/list changes even at alpha endpoints, where
+      // no adaptive cutout resize observer is needed. Ignore our canvas nodes.
+      if (r.type === 'attributes' && ['aria-expanded','hidden','aria-hidden'].includes(r.attributeName) && !r.target.matches?.('[data-sao-liquid],[data-sao-wallpaper]') && r.target.closest?.(composerStackRootSelector)) return true;
       if (r.type === 'attributes' && ['hidden','aria-hidden','inert','style','class'].includes(r.attributeName) && (r.target.matches?.('[data-slot="main.conversation"]') || r.target.querySelector?.('[data-slot="main.conversation"]'))) return true;
       if (r.type === 'attributes') return (!!r.target.closest?.('[data-dsh-native-tab-host],[data-dsh-bottom-panel]') || r.target.matches?.(windowSelector + ',' + contextRootSelector + ',[data-dockkit-content],[data-dockkit-host],[data-sidebar-right-session],[data-sidebar-right-panel],' + rightPaneSelector + ',' + browserRootSelector)) && (!['style','class'].includes(r.attributeName) || !touched.has(r.target));
-      return r.type === 'childList' && [...r.addedNodes,...r.removedNodes].some(n => n.nodeType === 1 && !n.matches?.('[data-sao-liquid],[data-sao-wallpaper]') && (r.target.closest?.(rightPaneSelector) || n.matches?.(structure) || n.firstElementChild && n.querySelector?.(structure)));
+      return r.type === 'childList' && [...r.addedNodes,...r.removedNodes].some(n => n.nodeType === 1 && !n.matches?.('[data-sao-liquid],[data-sao-wallpaper]') && (r.target.closest?.(composerStackRootSelector) || r.target.closest?.(rightPaneSelector) || n.matches?.(structure) || n.firstElementChild && n.querySelector?.(structure)));
     })) schedule();
   });
-  observer.observe(document.body, {childList:true,subtree:true,attributes:true,attributeFilter:['hidden','aria-hidden','inert','open','data-state','role','style','class','data-sidebar-right-open','data-sidebar-right-panel']});
+  observer.observe(document.body, {childList:true,subtree:true,attributes:true,attributeFilter:['hidden','aria-hidden','aria-expanded','inert','open','data-state','role','style','class','data-sidebar-right-open','data-sidebar-right-panel']});
   const materialKeys = Object.keys(defaults).filter(key => !['startup','voice','sound','volume','accent','accentProfiles','theme'].includes(key));
   const samePreference = (a, b, key) => key.endsWith('SceneProfiles') || key === 'accentProfiles' ? JSON.stringify(a[key]) === JSON.stringify(b[key]) : Object.is(a[key], b[key]);
   const onStorage = event => {

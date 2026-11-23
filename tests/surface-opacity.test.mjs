@@ -26,6 +26,54 @@ return {api,normalize,windowSurfaceOpacity,composerSceneLayers,composerCutoutIns
 `);
 const model=initial=>factory([],initial||{});
 
+// Exercise the actual material-routing functions with role flags only. This
+// checks policy, including a surface that is both a portal and composer-owned;
+// it does not emulate DOM geometry, CSS selectors or browser rendering.
+const routingSource=['surfaceMode','surfaceZone','surfaceOpacity'].map(name=>{
+  const line=source.split('\n').find(line=>line.trimStart().startsWith(`const ${name} = `));
+  assert.ok(line,`${name} must be the runtime routing function`);
+  return line;
+}).join('\n');
+const routing=new Function('p','flags',`
+const windowAlpha=p.windowOpacity*p.opacity,rightOpacity=p.rightOpacity;
+const rightGlass=p.rightLinked?p.glass:p.rightGlass;
+const contextGlass=p.contextGlass==='follow'?rightGlass:p.contextGlass;
+const isContextCard=()=>flags.includes('context'),isComposer=()=>flags.includes('composer');
+const isWindow=()=>flags.includes('window'),isRight=()=>flags.includes('right');
+const isHeader=()=>flags.includes('header'),isRightHeader=()=>flags.includes('header-right');
+${routingSource}
+return {material:surfaceMode(null),zone:surfaceZone(null),opacity:surfaceOpacity(null)};
+`);
+
+test('composer-owned model portals follow input material and alpha instead of generic window settings',()=>{
+  for(const glass of ['off','liquid','frosted']) for(const composerGlass of ['liquid','frosted']){
+    const {api}=model({glass,rightLinked:false,rightGlass:glass,composerGlass});
+    for(const composerOpacity of [0,.27,.8,1]) for(const windowOpacity of [0,.13,1]){
+      api.set({composerOpacity,windowOpacity,opacity:.21});
+      for(const flags of [['composer'],['composer','window'],['composer','window','right']]){
+        assert.deepEqual(routing(api.get(),flags),{material:composerGlass,zone:'composer',opacity:composerOpacity});
+      }
+    }
+  }
+});
+
+test('open model portal routing follows the active input material memory and reset',()=>{
+  const {api}=model();
+  api.set({composerOpacity:.23});api.set({composerGlass:'frosted',composerOpacity:.64});
+  assert.deepEqual(routing(api.get(),['composer','window']),{material:'frosted',zone:'composer',opacity:.64});
+  api.set({composerGlass:'liquid'});
+  assert.deepEqual(routing(api.get(),['composer','window']),{material:'liquid',zone:'composer',opacity:.23});
+  api.resetSetting('composerOpacity');assert.equal(routing(api.get(),['composer','window']).opacity,.8);
+});
+
+test('ordinary menus retain window routing and scene/header controls retain their own policy',()=>{
+  const {api}=model({glass:'frosted',composerGlass:'liquid',opacity:.4,windowOpacity:.5,rightLinked:false,rightGlass:'liquid',rightOpacity:.7,headerLinked:false,rightHeaderOpacity:.3});
+  const p=api.get();
+  assert.deepEqual(routing(p,['window']),{material:'frosted',zone:'window',opacity:.2});
+  assert.deepEqual(routing(p,['right']),{material:'liquid',zone:'right',opacity:.7});
+  assert.deepEqual(routing(p,['header-right','right']),{material:'liquid',zone:'header-right',opacity:.3});
+});
+
 test('liquid surface defaults and reset use 50% while explicit saved alpha and scene stay independent',()=>{
   const {api}=model();
   assert.equal(api.get().opacity,.5);assert.equal(api.get().liquidOpacity,.5);
