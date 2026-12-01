@@ -2408,6 +2408,7 @@ function applySAOAppearance(ctx, React, builtins) {
   for (const el of document.querySelectorAll('[data-sao-context]')) el.removeAttribute('data-sao-context');
   for (const el of document.querySelectorAll('[data-sao-component]')) el.removeAttribute('data-sao-component');
   for (const el of document.querySelectorAll('[data-sao-material],[data-sao-core-surface]')) for (const attr of materialAttributes) el.removeAttribute(attr);
+  for (const el of document.querySelectorAll('[data-sao-permission-menu]')) el.removeAttribute('data-sao-permission-menu');
   const KEY = 'dsh-sao.preferences.v4';
   const defaults = { featureMode: 'all', videoQuality: 'balanced', startup: true, voice: 'kirito', sound: true, volume: .65, accent: '#8CC8F4', surfaceColor: null, glass: 'liquid', opacity: .50, liquidOpacity: .50, frostOpacity: .50, rightLinked: true, rightGlass: 'liquid', rightOpacity: .70, rightBlur: 0, rightSceneProfiles: {}, contextGlass: 'follow', contextOpacity: .80, contextBlur: 0, contextSceneProfiles: {}, rightLiquidOpacity: .40, rightFrostOpacity: .50, windowOpacity: 1, composerGlass: 'liquid', composerOpacity: .80, composerLiquidOpacity: .80, composerFrostOpacity: .80, componentOpacity: .90, headerOpacity: .80, headerSceneProfiles: {}, rightHeaderOpacity: .80, headerLinked: true, wallpaper: 'builtin-3', wallpaperScope: 'full', wallX: 50, wallY: 50, wallScale: 100, wallOpacity: 1, conversationOpacity: .50, conversationBlur: 0, fontFamily: 'system-ui', theme: 'system' };
   const accentDefaults = {light: defaults.accent, dark: defaults.accent};
@@ -2913,6 +2914,7 @@ function applySAOAppearance(ctx, React, builtins) {
   // The inline trigger menu extends above its input. A host backdrop-filter
   // would bound the child's backdrop to the input's own box, leaving chat sharp.
   const composerMenuCardSelector = '[data-composer-card][data-sao-zone="composer"][data-sao-material]:has(>[data-composer-overlay] [data-trigger-menu][data-sao-zone="composer"])';
+  const permissionMenuSelector = '[data-sao-permission-menu]';
   const questionCardSelector = '[data-question-key] > section';
   const surfaceSelectors = [
     questionCardSelector, '[data-composer-card]', composerStackSelector, sidebarSelectors.composers,
@@ -2961,6 +2963,19 @@ function applySAOAppearance(ctx, React, builtins) {
     }
     return owners;
   }
+  // The permission preset's native Menu has no business ID in its portal.
+  // Match the CSS anchor emitted inside its slot to the portal's position-anchor;
+  // never infer ownership from translated labels, option order or module hashes.
+  function syncPermissionMenus() {
+    const anchors = new Set([...document.querySelectorAll('[data-slot="conversation.input.permission"] [style]')]
+      .map(el => el.style.getPropertyValue('anchor-name').trim())
+      .filter(name => name.startsWith('--dsh-menu-trigger-')));
+    const portalSelector = 'body > [data-menu-material][role="menu"][data-anchor-side="top"]';
+    for (const el of new Set([...document.querySelectorAll(permissionMenuSelector),...document.querySelectorAll(portalSelector)])) {
+      const owned = el.matches(portalSelector) && anchors.has(el.style.getPropertyValue('position-anchor').trim());
+      if (el.hasAttribute('data-sao-permission-menu') !== owned) el.toggleAttribute('data-sao-permission-menu',owned);
+    }
+  }
   function chooseSurfaces() {
     const windows = [...document.querySelectorAll(windowSelector)];
     const nodes = [...windows,...document.querySelectorAll(surfaceSelectors.join(','))];
@@ -2975,7 +2990,7 @@ function applySAOAppearance(ctx, React, builtins) {
     // Known input-dock cards do not consume the ordinary 12-surface budget.
     // The optical renderer keeps its own unchanged 12-host GPU limit.
     let coreCount = 0;
-    return unique.filter(el => el instanceof HTMLElement && !el.closest('[hidden],[aria-hidden="true"]') && !el.matches(excluded) && (!el.matches(componentSelector) || el.matches(composerStackSelector)) && !el.closest('#sao-startup,[data-whale],[data-pet],[data-sao-browser-pane]') && el.getBoundingClientRect().width > 0 && (windows.includes(el) || getComputedStyle(el).visibility === 'visible') && !(el.matches('[data-sidebar-right-panel], [data-slot="rightbar.session"] > *') && unique.some(inner => inner !== el && el.contains(inner)))).filter(el => windows.includes(el) || el.matches(composerStackSelector) || coreCount++ < 12);
+    return unique.filter(el => el instanceof HTMLElement && !el.closest('[hidden],[aria-hidden="true"]') && !el.matches(excluded) && !el.matches(permissionMenuSelector) && (!el.matches(componentSelector) || el.matches(composerStackSelector)) && !el.closest('#sao-startup,[data-whale],[data-pet],[data-sao-browser-pane]') && el.getBoundingClientRect().width > 0 && (windows.includes(el) || getComputedStyle(el).visibility === 'visible') && !(el.matches('[data-sidebar-right-panel], [data-slot="rightbar.session"] > *') && unique.some(inner => inner !== el && el.contains(inner)))).filter(el => windows.includes(el) || el.matches(composerStackSelector) || coreCount++ < 12);
   }
   function applyTokens() {
     if (preferences.featureMode === 'startup-only') { paletteStyle.remove(); return; }
@@ -3011,6 +3026,7 @@ function applySAOAppearance(ctx, React, builtins) {
     videoWallpaper.set({enabled:false});
     cancelAnimationFrame(queued); queued = 0;
     paletteStyle.remove();
+    for (const el of document.querySelectorAll(permissionMenuSelector)) el.removeAttribute('data-sao-permission-menu');
     liquid.update({enabled:false,surfaces:[]});
     style.remove(); background.remove();
     frameHost?.removeAttribute('data-sao-wall-frame'); frameHost?.removeAttribute('data-sao-wall-positioned'); frameHost = null;
@@ -3042,6 +3058,7 @@ function applySAOAppearance(ctx, React, builtins) {
   }
   function syncAppearance() {
     if (disposed) return;
+    syncPermissionMenus();
     const p = preferences, source = p.wallpaper === 'custom' ? (customPosterURL || customURL) : builtins.find(x => x.id === p.wallpaper)?.src;
     if (source !== loadedSource) {
       loadedSource = source || ''; imageReady = false;
@@ -3109,6 +3126,13 @@ ${background.parentElement ? `[data-sao-wall-frame]{isolation:isolate}[data-sao-
 [data-sao-zone="window"][data-sao-backdrop="page"]{--sao-surface-filter:${filter(windowAlpha,12)}}
 body:has([data-menu-material][data-sao-material]) [data-menu-backing],
 [data-menu-material][data-sao-material]>div[aria-hidden="true"]{background:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}
+/* Permission choices need their own elevated reading surface, independent of
+ * input/window alpha. Keep native sizing, placement, focus and risk confirmation.
+ * An opaque fallback retains readability without backdrop-filter support. */
+${permissionMenuSelector}{--sao-permission-base:color-mix(in srgb,var(--dsw-alias-bg-layer-2,${materialBase}) 94%,var(--dsw-alias-label-primary,#172333) 6%);background:var(--sao-permission-base)!important;background-clip:border-box!important;color:var(--dsw-alias-label-primary)!important;border-color:transparent!important;box-shadow:inset 0 1px 0 rgb(255 255 255 / .65),inset 1px 0 0 rgb(255 255 255 / .28),inset 0 -1px 0 color-mix(in srgb,var(--dsw-alias-label-primary) 18%,transparent),var(--dsw-elevation-prominent,0 10px 28px rgb(0 0 0 / .20))!important}
+${permissionMenuSelector}>div[aria-hidden="true"]{background:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}
+@supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)){${permissionMenuSelector}{background:color-mix(in srgb,var(--sao-permission-base) 96%,transparent)!important;backdrop-filter:blur(24px) saturate(1.08)!important;-webkit-backdrop-filter:blur(24px) saturate(1.08)!important}}
+@media(forced-colors:active){${permissionMenuSelector}{background:Canvas!important;color:CanvasText!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important;outline:1px solid CanvasText;outline-offset:0}}
 /* The trigger menu's native overflow hint must follow the same input alpha. */
 ${composerTriggerMenuSelector}[data-sao-zone="composer"]{--dsw-specific-menu:color-mix(in srgb,var(--sao-material-base,#f4f6f9) var(--sao-surface-alpha),transparent)}
 [role="tooltip"]{--dsw-alias-tooltip-key-bg:transparent!important;--dsw-alias-tooltip-key-label:var(--dsw-alias-label-primary)!important}
@@ -3493,6 +3517,7 @@ ${saoBetterSidebarCSS(materialBase)}
     for (const el of shellTouched) for (const attr of ['data-sao-shell','data-sao-shell-center','data-sao-shell-sidebar']) el.removeAttribute(attr); shellTouched.clear();
     for (const el of componentTouched) { el.removeAttribute('data-sao-component'); el.style.removeProperty('--sao-component-alpha'); } componentTouched.clear();
     for (const el of contextTouched) el.removeAttribute('data-sao-context'); contextTouched.clear();
+    for (const el of document.querySelectorAll(permissionMenuSelector)) el.removeAttribute('data-sao-permission-menu');
     videoWallpaper.dispose(); liquid.dispose(); paletteStyle.remove(); style.remove(); background.remove(); image.onload = image.onerror = null;
     if (customURL) URL.revokeObjectURL(customURL); if (customPosterURL) URL.revokeObjectURL(customPosterURL); for (const cleanup of panelDisposers) cleanup(); panelDisposers.clear(); subscribers.clear();
     for (const el of touched) { el.style.removeProperty('--sao-surface-alpha'); for (const attr of materialAttributes) el.removeAttribute(attr); } touched.clear();
