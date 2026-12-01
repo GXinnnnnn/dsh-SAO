@@ -45,7 +45,7 @@ ${routingSource}
 return {material:surfaceMode(null),zone:surfaceZone(null),opacity:surfaceOpacity(null)};
 `);
 
-test('composer-owned model portals follow input material and alpha instead of generic window settings',()=>{
+test('composer-owned slash menus and model portals follow input material and alpha instead of generic window settings',()=>{
   for(const glass of ['off','liquid','frosted']) for(const composerGlass of ['liquid','frosted']){
     const {api}=model({glass,rightLinked:false,rightGlass:glass,composerGlass});
     for(const composerOpacity of [0,.27,.8,1]) for(const windowOpacity of [0,.13,1]){

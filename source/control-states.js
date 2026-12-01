@@ -57,7 +57,9 @@ function applySAOControlStates(ctx) {
   // The slot wrapper is display:contents in the real host. Space the actual
   // ConversationRoot row, so pills cannot hang below its header paint box.
   const conversationRow = `${scope} [data-slot="conversation.header"] header div:has(>[data-conversation-tabs][role="tablist"])`;
-  const material = `${scope} [data-sao-material]:is([data-sao-material="liquid"],[data-sao-material="frosted"]):not([data-sao-surface="joined"])${safe}::before`;
+  // Input pseudos are either absent or diffusion-only while a trigger menu is
+  // open. Their native focus/optical edges own feedback; never add an inset rim.
+  const material = `${scope} [data-sao-material]:is([data-sao-material="liquid"],[data-sao-material="frosted"]):not([data-sao-surface="joined"]):not([data-sao-zone="composer"])${safe}::before`;
 
   // Native QuestionComposer's outer row owns selection. Its inner ARIA button
   // must not receive the generic compact-control rectangle as a second layer.

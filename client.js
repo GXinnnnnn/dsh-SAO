@@ -2206,7 +2206,9 @@ function applySAOControlStates(ctx) {
   // The slot wrapper is display:contents in the real host. Space the actual
   // ConversationRoot row, so pills cannot hang below its header paint box.
   const conversationRow = `${scope} [data-slot="conversation.header"] header div:has(>[data-conversation-tabs][role="tablist"])`;
-  const material = `${scope} [data-sao-material]:is([data-sao-material="liquid"],[data-sao-material="frosted"]):not([data-sao-surface="joined"])${safe}::before`;
+  // Input pseudos are either absent or diffusion-only while a trigger menu is
+  // open. Their native focus/optical edges own feedback; never add an inset rim.
+  const material = `${scope} [data-sao-material]:is([data-sao-material="liquid"],[data-sao-material="frosted"]):not([data-sao-surface="joined"]):not([data-sao-zone="composer"])${safe}::before`;
 
   // Native QuestionComposer's outer row owns selection. Its inner ARIA button
   // must not receive the generic compact-control rectangle as a second layer.
@@ -2904,7 +2906,13 @@ function applySAOAppearance(ctx, React, builtins) {
   // Select only the actual paint host; outer goal/queue docks own layout.
   const composerStackSelector = '[data-slot="conversation.input.dock"] :is([data-goal-bar] > div,section[data-testid="todo-panel"],[data-queue-dock] > div)';
   const composerStackRootSelector = '[data-slot="conversation.input.dock"] :is([data-goal-bar],section[data-testid="todo-panel"],[data-queue-dock])';
-  const componentSelector = '[data-changed-files],[data-presented-file],[data-team-panel],[data-testid="todo-panel"],section[data-turn-trigger],[data-menu-material]:has(>ul[aria-label="后台任务"]),[data-menu-material]:has(>ul[aria-label="Background jobs"]),' + sidebarSelectors.components;
+  // Header status popovers share the readable component fill, not window alpha.
+  const headerStatusMenuSelector = '[data-menu-material][data-subagent-panel],[data-menu-material]:has(>ul[aria-label="后台任务"]),[data-menu-material]:has(>ul[aria-label="Background jobs"])';
+  const componentSelector = '[data-changed-files],[data-presented-file],[data-team-panel],[data-testid="todo-panel"],section[data-turn-trigger],' + headerStatusMenuSelector + ',' + sidebarSelectors.components;
+  const composerTriggerMenuSelector = '[data-slot="conversation.input.overlay"] [data-menu-material][data-trigger-menu]';
+  // The inline trigger menu extends above its input. A host backdrop-filter
+  // would bound the child's backdrop to the input's own box, leaving chat sharp.
+  const composerMenuCardSelector = '[data-composer-card][data-sao-zone="composer"][data-sao-material]:has(>[data-composer-overlay] [data-trigger-menu][data-sao-zone="composer"])';
   const questionCardSelector = '[data-question-key] > section';
   const surfaceSelectors = [
     questionCardSelector, '[data-composer-card]', composerStackSelector, sidebarSelectors.composers,
@@ -2936,11 +2944,15 @@ function applySAOAppearance(ctx, React, builtins) {
       return !!backing?.closest('[data-sao-wall-column]') && !backing.closest(windowSelector + ',[data-sao-browser-pane]');
     });
   }
-  // ModelSelect portals its MenuSurface to body. Follow the native ARIA owner
+  // Trigger menus live in the input overlay; ModelSelect portals to body.
+  // Follow the native overlay owner or the model selector ARIA owner
   // and shared anchor token, including loading/model/effort panes; labels and
   // transient menu contents are deliberately not used as identifiers.
   function composerMenuOwners() {
     const owners = new Map();
+    for (const menu of document.querySelectorAll(composerTriggerMenuSelector)) {
+      owners.set(menu,menu.closest('[data-slot="conversation.input.overlay"]'));
+    }
     for (const trigger of document.querySelectorAll('[data-slot="conversation.input.model"] button[aria-haspopup="menu"][aria-expanded="true"][aria-controls]')) {
       const anchor = trigger.style.getPropertyValue('--dsh-model-anchor');
       if (!anchor) continue;
@@ -3097,6 +3109,8 @@ ${background.parentElement ? `[data-sao-wall-frame]{isolation:isolate}[data-sao-
 [data-sao-zone="window"][data-sao-backdrop="page"]{--sao-surface-filter:${filter(windowAlpha,12)}}
 body:has([data-menu-material][data-sao-material]) [data-menu-backing],
 [data-menu-material][data-sao-material]>div[aria-hidden="true"]{background:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;box-shadow:none!important}
+/* The trigger menu's native overflow hint must follow the same input alpha. */
+${composerTriggerMenuSelector}[data-sao-zone="composer"]{--dsw-specific-menu:color-mix(in srgb,var(--sao-material-base,#f4f6f9) var(--sao-surface-alpha),transparent)}
 [role="tooltip"]{--dsw-alias-tooltip-key-bg:transparent!important;--dsw-alias-tooltip-key-label:var(--dsw-alias-label-primary)!important}
 [role="tooltip"] kbd,[role="tooltip"] kbd::before,[role="tooltip"] kbd::after{background:transparent!important;box-shadow:none!important;text-shadow:none!important;color:inherit!important}
 [data-sao-component]{--sao-component-filter:${p.componentOpacity>0&&p.componentOpacity<1?'blur(12px)':'none'};--sao-component-alpha:${p.componentOpacity*100}%;background:color-mix(in srgb,${materialBase} var(--sao-component-alpha),transparent)!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important;--changes-fill:transparent!important;--deliverable-fill:transparent!important;--dsw-alias-bg-layer-2:transparent!important}
@@ -3152,6 +3166,13 @@ ${saoSettingsHostCSS(settingsDialogSelector)}
  * generic material/control inset strokes cannot leave a dark one-pixel seam.
  * The separate optical canvas, native focus indicators and overlays stay live. */
 [data-sao-zone="composer"][data-sao-material]::before{content:none!important;background:transparent!important;backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+/* While the inline trigger menu is open, keep the border-box reading fill but
+ * move input diffusion onto a sibling paint layer. The input host must not be
+ * a Backdrop Root for its overflowing menu. No fill, stroke or hit target is
+ * added; removing the menu or the SAO markers restores the ordinary path. */
+${composerMenuCardSelector}{--sao-composer-menu-filter:var(--sao-surface-filter,none);backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+${composerMenuCardSelector}[data-sao-material="frosted"]{--sao-composer-menu-filter:var(--sao-frost-filter,none)}
+${composerMenuCardSelector}::before{content:""!important;position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;background:transparent!important;border:0!important;outline:0!important;box-shadow:none!important;backdrop-filter:var(--sao-composer-menu-filter,none)!important;-webkit-backdrop-filter:var(--sao-composer-menu-filter,none)!important}
 /* The generic floating-card shadow also survives pseudo suppression. Inputs
  * keep their native focus feedback and optical edge without an ink silhouette. */
 [data-sao-zone="composer"][data-sao-material][data-sao-surface="floating"]{box-shadow:none!important}
@@ -3190,7 +3211,7 @@ ${saoBetterSidebarCSS(materialBase)}
         if (el.getAttribute('data-sao-composer-menu') !== owner) el.setAttribute('data-sao-composer-menu',owner);
       } else if (el.hasAttribute('data-sao-composer-menu')) el.removeAttribute('data-sao-composer-menu');
       // Keep native goal/todo corners and the queue's square attached bottom.
-      const type = el.matches(composerStackSelector) ? 'composer-stack' : (isHeader(el) || isRightHeader(el) || el.matches(rightBodySelector) || el.matches('[data-dockkit-content],[data-dockkit-empty],[data-sidebar-right-panel]')) ? 'joined' : 'floating'; if (el.getAttribute('data-sao-surface') !== type) { if (isContextCard(el)) contextShapeChanged = true; el.setAttribute('data-sao-surface', type); }
+      const type = el.matches(composerStackSelector) ? 'composer-stack' : el.matches(composerTriggerMenuSelector) ? 'composer-menu' : (isHeader(el) || isRightHeader(el) || el.matches(rightBodySelector) || el.matches('[data-dockkit-content],[data-dockkit-empty],[data-sidebar-right-panel]')) ? 'joined' : 'floating'; if (el.getAttribute('data-sao-surface') !== type) { if (isContextCard(el)) contextShapeChanged = true; el.setAttribute('data-sao-surface', type); }
       touched.add(el);
     }
     if (contextShapeChanged) updateContextRoots();
