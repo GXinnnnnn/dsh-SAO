@@ -2185,16 +2185,15 @@ function applySAOControlStates(ctx) {
   const nativePill = 'button._pill_rs966_1._interactive_rs966_16';
   const nativeSwitch = 'button._switch_1ik0f_5[role="switch"]';
   const candidates = `:is(${nativePill},[role="switch"],[role="checkbox"],[role="radio"],[role="tab"],[role="option"],button[aria-pressed],[role="button"][aria-pressed],button[aria-selected],button[aria-checked],button[data-state],button[data-on],button[data-off],[role="button"][data-state],[role="button"][data-on],[role="button"][data-off])`;
-  // Conversation tabs have their own lighter recipe below. Do not stack the
-  // generic selected bottom edge under a circular one-pixel outline.
-  const control = `${scope} ${candidates}${safe}:not([data-conversation-tabs]>[role="tab"])`;
+  // Tabs and the known compact Switch own their paint recipes. Keep the
+  // generic selected bottom edge completely out of the native rounded track;
+  // unknown switch wrappers retain the conservative semantic fallback.
+  const control = `${scope} ${candidates}${safe}:not([data-conversation-tabs]>[role="tab"]):not(${nativeSwitch})`;
   // An explicit false ARIA state must win over an obsolete native active class.
   const selected = ':is([aria-checked="true"],[aria-checked="mixed"],[aria-selected="true"],[aria-pressed="true"],[aria-pressed="mixed"],[aria-current="page"],[aria-current="true"],[data-state="checked"],[data-state="indeterminate"],[data-state="selected"],[data-state="pressed"],[data-state="active"],[data-state="on"],[data-on]:not([data-on="false"]):not([data-state="off"]):not([data-off]:not([data-off="false"])),._pill_rs966_1._active_rs966_26:not([aria-checked="false"]):not([aria-pressed="false"]):not([aria-selected="false"]))';
   const off = ':is([aria-checked="false"],[data-state="unchecked"],[data-state="off"],[data-off]:not([data-off="false"]),[data-on="false"])';
   const nativeTrack = `${scope} ${nativeSwitch}${safe}`;
-  // Match generic selection specificity before narrowing to the native compact
-  // switch, otherwise its selected bottom-edge recipe wins over track styling.
-  const nativeOn = `${control}${selected}:is(${nativeSwitch})[aria-checked="true"]`;
+  const nativeOn = `${nativeTrack}[aria-checked="true"]`;
   const input = `${scope} input:is([type="checkbox"],[type="radio"])${safe}`;
   // Official ConversationRoot owns this row, populated from conversation.view:
   // chat (ui-chat), trajectory (ui-trajectory), context/fleet (dsh-context),
@@ -2233,8 +2232,6 @@ ${scope}{
   --sao-control-selected-hover:color-mix(in srgb,var(--sao-control-tint) 32%,var(--sao-control-hover));
   --sao-control-selected-down:color-mix(in srgb,var(--sao-control-tint) 42%,var(--sao-control-down));
   --sao-control-stroke:color-mix(in srgb,var(--sao-control-ink) 20%,transparent);
-  --sao-switch-stroke:color-mix(in srgb,var(--sao-control-ink) 12%,var(--sao-control-accent) 8%);
-  --sao-switch-thumb:color-mix(in srgb,var(--sao-control-ink) 65%,var(--dsw-alias-bg-base,Canvas));
   --sao-control-sheen:color-mix(in srgb,white 35%,transparent);
   --sao-control-focus:var(--dsw-focus-ring-color,var(--sao-control-edge));
 }
@@ -2256,18 +2253,22 @@ ${control}${selected}{
 }
 ${control}:active{background-color:var(--sao-control-down)!important}
 ${control}${selected}:active{background-color:var(--sao-control-selected-down)!important}
-/* Keep native compact switch dimensions, off paint and thumb translation.
-   Selected tracks get one concentric stroke, with no lower strip or sheen.
-   A role=switch wrapping a label is intentionally not treated as a tiny track. */
-/* Resolve the current page accent here: root aliases predate the SAO palette. */
+/* Native 36x20 geometry and thumb translation stay with the host. Every safe
+   on/off state gets the same low-contrast concentric edge, never a lower strip.
+   Resolve colors locally so palette updates do not retain root-level aliases. */
 ${nativeTrack}{
+  --sao-control-ink:var(--dsw-alias-label-primary,CanvasText);
+  --sao-control-focus:var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary,Highlight));
+  --sao-switch-stroke:color-mix(in srgb,var(--dsw-alias-label-primary,CanvasText) 12%,transparent);
   --sao-switch-selected:color-mix(in srgb,var(--dsw-alias-brand-primary,Highlight) 92%,black);
   --sao-switch-selected-hover:color-mix(in srgb,var(--dsw-alias-brand-primary,Highlight) 94%,black);
   --sao-switch-selected-down:color-mix(in srgb,var(--dsw-alias-brand-primary,Highlight) 90%,black);
+  border:0!important;border-radius:999px!important;corner-shape:round!important;
+  background-image:none!important;box-shadow:inset 0 0 0 1px var(--sao-switch-stroke)!important;
 }
 ${nativeTrack}${off}{background-color:color-mix(in srgb,var(--sao-control-ink) 25%,var(--dsw-alias-bg-base,Canvas))!important}
-${nativeOn}{background-color:var(--sao-switch-selected)!important;box-shadow:inset 0 0 0 1px var(--sao-switch-stroke)!important}
-${nativeOn}>._thumb_1ik0f_33{background-color:var(--sao-switch-thumb)!important}
+${nativeOn}{background-color:var(--sao-switch-selected)!important}
+${nativeOn}>._thumb_1ik0f_33{background-color:var(--dsw-alias-label-primary-foreground,white)!important}
 @media(hover:hover){
   ${nativeTrack}${off}:hover{background-color:color-mix(in srgb,var(--sao-control-ink) 32%,var(--dsw-alias-bg-base,Canvas))!important}
   ${nativeOn}:hover{background-color:var(--sao-switch-selected-hover)!important}
@@ -2277,7 +2278,7 @@ ${nativeOn}:active{background-color:var(--sao-switch-selected-down)!important}
 ${input}{accent-color:var(--sao-control-edge)}
 /* Never suppress the host keyboard ring; menu items that only had a focus fill
    receive the same visible ring as switches and inputs. */
-${control}:focus-visible,${conversationControl}:focus-visible,${input}:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--sao-control-focus)!important;outline-offset:2px!important}
+${control}:focus-visible,${nativeTrack}:focus-visible,${conversationControl}:focus-visible,${input}:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--sao-control-focus)!important;outline-offset:2px!important}
 /* Compact pills stay inside the actual header row. Its six-pixel lower
    padding plus the tablist's three-pixel inset separate pills from the header
    edge. The display:contents slot itself cannot provide that spacing. */
@@ -2333,12 +2334,12 @@ ${question} button:focus-visible,${question} textarea:focus-visible{outline:2px 
    The two edge lights scale down to zero at fully clear/opaque surfaces. */
 ${material}{box-shadow:inset 0 1px 0 color-mix(in srgb,white calc(32% * var(--sao-optical-strength,1)),transparent),inset 0 -1px 0 color-mix(in srgb,var(--sao-control-ink) calc(18% * var(--sao-optical-strength,1)),transparent),inset 0 0 0 1px color-mix(in srgb,var(--sao-control-ink) calc(10% * var(--sao-optical-strength,1)),transparent)!important}
 @media(forced-colors:active){
-  ${control},${conversationControl}{background:Canvas!important;color:CanvasText!important;box-shadow:none!important;outline:1px solid ButtonText!important;outline-offset:-1px!important}
+  ${control},${nativeTrack},${conversationControl}{background:Canvas!important;color:CanvasText!important;box-shadow:none!important;outline:1px solid ButtonText!important;outline-offset:-1px!important}
   ${control}${selected},${conversationControl}${selected}{background:Highlight!important;color:HighlightText!important;outline:2px solid Highlight!important}
   ${nativeOn},${nativeOn}:hover,${nativeOn}:active{background:Highlight!important;color:HighlightText!important;box-shadow:none!important;outline:2px solid Highlight!important}
-  ${nativeTrack}${off}{background-color:Canvas!important}
+  ${nativeTrack}${off},${nativeTrack}${off}:hover,${nativeTrack}${off}:active{background:Canvas!important}
   ${nativeOn}>._thumb_1ik0f_33{background-color:HighlightText!important}
-  ${control}:focus-visible,${conversationControl}:focus-visible,${input}:focus-visible{outline:2px solid Highlight!important;outline-offset:2px!important}
+  ${control}:focus-visible,${nativeTrack}:focus-visible,${conversationControl}:focus-visible,${input}:focus-visible{outline:2px solid Highlight!important;outline-offset:2px!important}
   ${material}{box-shadow:none!important}
   ${conversationTabs}${safe}{background-color:Canvas!important;box-shadow:none!important}
 }
@@ -3001,7 +3002,9 @@ function applySAOAppearance(ctx, React, builtins) {
     };
     if (preferences.accent) {
       const hex = preferences.accent;
-      declarations.push(`--dsw-alias-brand-primary:${hex}!important;--dsw-alias-state-business-primary:${hex}!important;--dsw-alias-label-on-brand:${luminance(hex)<.179?'#FFFFFF':'#111827'}!important`);
+      // Native primary Buttons read a separate hover token. Keep their state
+      // in the active accent family rather than the host's neutral hover fill.
+      declarations.push(`--dsw-alias-brand-primary:${hex}!important;--dsw-alias-state-business-primary:${hex}!important;--dsw-alias-button-primary-hover:color-mix(in srgb,${hex} 85%,black)!important;--dsw-alias-label-on-brand:${luminance(hex)<.179?'#FFFFFF':'#111827'}!important`);
     }
     if (preferences.surfaceColor) {
       const hex = preferences.surfaceColor, dark = luminance(hex)<.179, lift = '#FFFFFF';
@@ -3043,7 +3046,7 @@ function applySAOAppearance(ctx, React, builtins) {
     resizeObserver?.disconnect(); adaptiveObserved.clear(); contextCardsObserved.clear(); contextViewportsObserved.clear(); rightPanesObserved.clear();
   }
   // A failed material pass must remain observable without taking down settings.
-  const runtimeState = {build:'sao-1.0.6',passes:0,error:null};
+  const runtimeState = {build:'sao-1.0.7',passes:0,error:null};
   function sync() {
     if (disposed) return;
     announceMode();
@@ -3814,11 +3817,14 @@ function applySAOModelIntensity(ctx, React) {
 .sao-model-intensity{--sao-intensity-color:var(--sao-accent,var(--dsw-alias-state-business-primary,#8bc3e3));position:relative;display:inline-grid;grid-template-columns:24px 92px 52px;align-items:center;justify-content:center;column-gap:5px;flex:0 0 auto;justify-self:center;height:28px;padding:0 4px;margin:0;border:0;border-radius:0;background:transparent;box-shadow:none;color:#000!important;font-family:inherit;font-size:11px;font-weight:400;line-height:1.3;white-space:nowrap;box-sizing:border-box}
 .sao-model-intensity__label{font-weight:500;text-align:center;color:#000!important;background:transparent!important;box-shadow:none!important}
 .sao-model-intensity__slider{position:relative;display:block;min-width:0;height:28px}
-.sao-model-intensity__range{display:block;appearance:none;-webkit-appearance:none;width:100%;min-width:0;height:28px;padding:0;margin:0;border:0;border-radius:0;background:transparent;box-shadow:none;cursor:pointer;accent-color:var(--sao-intensity-color);transition:opacity 150ms ease,outline-color 150ms ease}
-.sao-model-intensity__range::-webkit-slider-runnable-track{height:6px;border:0;border-radius:6px;background:linear-gradient(90deg,color-mix(in srgb,var(--sao-intensity-color) 88%,#000),var(--sao-intensity-color) 55%,color-mix(in srgb,var(--sao-intensity-color) 78%,#fff));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sao-intensity-color) 60%,transparent),inset 0 1px 1px #ffffff40,0 1px 2px #0000001f}
-.sao-model-intensity__range::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;box-sizing:border-box;width:14px;height:14px;margin-top:-4px;border:1px solid color-mix(in srgb,var(--sao-intensity-color) 22%,#c2cbd2);border-radius:50%;background:linear-gradient(160deg,#fff 8%,color-mix(in srgb,#fff 94%,var(--sao-intensity-color)) 48%,color-mix(in srgb,#fff 82%,var(--sao-intensity-color)));box-shadow:inset 0 1px 0 #fffffff2,0 1px 3px #00000038;transition:box-shadow 150ms ease,transform 150ms ease}
-.sao-model-intensity__range::-moz-range-track{height:6px;border:0;border-radius:6px;background:linear-gradient(90deg,color-mix(in srgb,var(--sao-intensity-color) 88%,#000),var(--sao-intensity-color) 55%,color-mix(in srgb,var(--sao-intensity-color) 78%,#fff));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--sao-intensity-color) 60%,transparent),inset 0 1px 1px #ffffff40,0 1px 2px #0000001f}
-.sao-model-intensity__range::-moz-range-thumb{box-sizing:border-box;width:14px;height:14px;border:1px solid color-mix(in srgb,var(--sao-intensity-color) 22%,#c2cbd2);border-radius:50%;background:linear-gradient(160deg,#fff 8%,color-mix(in srgb,#fff 94%,var(--sao-intensity-color)) 48%,color-mix(in srgb,#fff 82%,var(--sao-intensity-color)));box-shadow:inset 0 1px 0 #fffffff2,0 1px 3px #00000038;transition:box-shadow 150ms ease,transform 150ms ease}
+/* One stationary optical texture over a left-light / accent / right-deep ramp.
+   Keep native range input, hit box, stops and thumb travel unchanged. */
+.sao-model-intensity__range{--sao-intensity-track-size:8px;--sao-intensity-thumb-size:14px;--sao-intensity-track:radial-gradient(circle at 18% 32%,rgb(255 255 255 / .66) 0 .6px,transparent 1px),radial-gradient(circle at 44% 68%,rgb(255 255 255 / .48) 0 .5px,transparent .9px),radial-gradient(circle at 76% 36%,rgb(255 255 255 / .62) 0 .65px,transparent 1px),linear-gradient(180deg,rgb(255 255 255 / .24),transparent 45%,rgb(0 0 0 / .08)),linear-gradient(90deg,color-mix(in srgb,var(--sao-intensity-color) 68%,white),var(--sao-intensity-color) 50%,color-mix(in srgb,var(--sao-intensity-color) 78%,black));--sao-intensity-track-shadow:inset 0 0 0 1px color-mix(in srgb,var(--dsw-alias-label-primary,CanvasText) 16%,transparent),0 1px 2px rgb(0 0 0 / .10);--sao-intensity-thumb-fill:linear-gradient(160deg,white 8%,color-mix(in srgb,white 94%,var(--sao-intensity-color)) 48%,color-mix(in srgb,white 82%,var(--sao-intensity-color)));--sao-intensity-thumb-stroke:color-mix(in srgb,var(--sao-intensity-color) 22%,var(--dsw-alias-label-primary,CanvasText) 34%);display:block;appearance:none;-webkit-appearance:none;width:100%;min-width:0;height:28px;padding:0;margin:0;border:0;border-radius:0;background:transparent;box-shadow:none;cursor:pointer;accent-color:var(--sao-intensity-color);transition:opacity 150ms ease,outline-color 150ms ease}
+.sao-model-intensity__range::-webkit-slider-runnable-track{height:var(--sao-intensity-track-size);border:0;border-radius:999px;corner-shape:round;background:var(--sao-intensity-track);box-shadow:var(--sao-intensity-track-shadow)}
+.sao-model-intensity__range::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;box-sizing:border-box;width:var(--sao-intensity-thumb-size);height:var(--sao-intensity-thumb-size);margin-top:calc((var(--sao-intensity-track-size) - var(--sao-intensity-thumb-size))/2);border:1px solid var(--sao-intensity-thumb-stroke);border-radius:50%;corner-shape:round;background:var(--sao-intensity-thumb-fill);box-shadow:inset 0 1px 0 #fffffff2,0 1px 3px #00000038;transition:box-shadow 150ms ease,transform 150ms ease}
+.sao-model-intensity__range::-moz-range-track{height:var(--sao-intensity-track-size);border:0;border-radius:999px;corner-shape:round;background:var(--sao-intensity-track);box-shadow:var(--sao-intensity-track-shadow)}
+.sao-model-intensity__range::-moz-range-progress{background:transparent;box-shadow:none}
+.sao-model-intensity__range::-moz-range-thumb{box-sizing:border-box;width:var(--sao-intensity-thumb-size);height:var(--sao-intensity-thumb-size);border:1px solid var(--sao-intensity-thumb-stroke);border-radius:50%;corner-shape:round;background:var(--sao-intensity-thumb-fill);box-shadow:inset 0 1px 0 #fffffff2,0 1px 3px #00000038;transition:box-shadow 150ms ease,transform 150ms ease}
 .sao-model-intensity__range:enabled:hover::-webkit-slider-thumb{box-shadow:inset 0 1px 0 #fffffff2,0 1px 3px #00000038,0 0 0 2px color-mix(in srgb,var(--sao-intensity-color) 18%,transparent)}
 .sao-model-intensity__range:enabled:hover::-moz-range-thumb{box-shadow:inset 0 1px 0 #fffffff2,0 1px 3px #00000038,0 0 0 2px color-mix(in srgb,var(--sao-intensity-color) 18%,transparent)}
 .sao-model-intensity__range:enabled:active::-webkit-slider-thumb{transform:scale(1.06)}
@@ -3851,6 +3857,18 @@ function applySAOModelIntensity(ctx, React) {
 .sao-model-intensity__range,:where(div):has(> [data-slot="conversation.input.right"] .sao-model-intensity)>[data-slot="conversation.input.model"]>div>button{transition:none}
 .sao-model-intensity__range::-webkit-slider-thumb{transition:none}
 .sao-model-intensity__range::-moz-range-thumb{transition:none}
+.sao-model-intensity__range:enabled:active::-webkit-slider-thumb{transform:none}
+.sao-model-intensity__range:enabled:active::-moz-range-thumb{transform:none}
+}
+@media(forced-colors:active){
+.sao-model-intensity__range{--sao-intensity-track:CanvasText;--sao-intensity-track-shadow:none;--sao-intensity-thumb-fill:Highlight;--sao-intensity-thumb-stroke:Canvas;forced-color-adjust:none}
+.sao-model-intensity__range::-webkit-slider-thumb{box-shadow:none}
+.sao-model-intensity__range::-moz-range-thumb{box-shadow:none}
+.sao-model-intensity__range:enabled:hover::-webkit-slider-thumb{box-shadow:none}
+.sao-model-intensity__range:enabled:hover::-moz-range-thumb{box-shadow:none}
+.sao-model-intensity__range:focus-visible{outline-color:Highlight}
+.sao-model-intensity__range:disabled{opacity:1;--sao-intensity-track:GrayText;--sao-intensity-thumb-fill:GrayText}
+.sao-model-intensity__ticks i{background:CanvasText}
 }
 @media(max-width:520px){.sao-model-intensity{grid-template-columns:22px 80px 48px}.sao-model-intensity__error{right:4px}:where(div):has(> [data-slot="conversation.input.right"] .sao-model-intensity){--sao-intensity-control-width:168px}}
 @media(max-width:360px){.sao-model-intensity{grid-template-columns:20px 68px 44px;column-gap:4px}:where(div):has(> [data-slot="conversation.input.right"] .sao-model-intensity){--sao-intensity-control-width:148px}}

@@ -36,16 +36,15 @@ function applySAOControlStates(ctx) {
   const nativePill = 'button._pill_rs966_1._interactive_rs966_16';
   const nativeSwitch = 'button._switch_1ik0f_5[role="switch"]';
   const candidates = `:is(${nativePill},[role="switch"],[role="checkbox"],[role="radio"],[role="tab"],[role="option"],button[aria-pressed],[role="button"][aria-pressed],button[aria-selected],button[aria-checked],button[data-state],button[data-on],button[data-off],[role="button"][data-state],[role="button"][data-on],[role="button"][data-off])`;
-  // Conversation tabs have their own lighter recipe below. Do not stack the
-  // generic selected bottom edge under a circular one-pixel outline.
-  const control = `${scope} ${candidates}${safe}:not([data-conversation-tabs]>[role="tab"])`;
+  // Tabs and the known compact Switch own their paint recipes. Keep the
+  // generic selected bottom edge completely out of the native rounded track;
+  // unknown switch wrappers retain the conservative semantic fallback.
+  const control = `${scope} ${candidates}${safe}:not([data-conversation-tabs]>[role="tab"]):not(${nativeSwitch})`;
   // An explicit false ARIA state must win over an obsolete native active class.
   const selected = ':is([aria-checked="true"],[aria-checked="mixed"],[aria-selected="true"],[aria-pressed="true"],[aria-pressed="mixed"],[aria-current="page"],[aria-current="true"],[data-state="checked"],[data-state="indeterminate"],[data-state="selected"],[data-state="pressed"],[data-state="active"],[data-state="on"],[data-on]:not([data-on="false"]):not([data-state="off"]):not([data-off]:not([data-off="false"])),._pill_rs966_1._active_rs966_26:not([aria-checked="false"]):not([aria-pressed="false"]):not([aria-selected="false"]))';
   const off = ':is([aria-checked="false"],[data-state="unchecked"],[data-state="off"],[data-off]:not([data-off="false"]),[data-on="false"])';
   const nativeTrack = `${scope} ${nativeSwitch}${safe}`;
-  // Match generic selection specificity before narrowing to the native compact
-  // switch, otherwise its selected bottom-edge recipe wins over track styling.
-  const nativeOn = `${control}${selected}:is(${nativeSwitch})[aria-checked="true"]`;
+  const nativeOn = `${nativeTrack}[aria-checked="true"]`;
   const input = `${scope} input:is([type="checkbox"],[type="radio"])${safe}`;
   // Official ConversationRoot owns this row, populated from conversation.view:
   // chat (ui-chat), trajectory (ui-trajectory), context/fleet (dsh-context),
@@ -84,8 +83,6 @@ ${scope}{
   --sao-control-selected-hover:color-mix(in srgb,var(--sao-control-tint) 32%,var(--sao-control-hover));
   --sao-control-selected-down:color-mix(in srgb,var(--sao-control-tint) 42%,var(--sao-control-down));
   --sao-control-stroke:color-mix(in srgb,var(--sao-control-ink) 20%,transparent);
-  --sao-switch-stroke:color-mix(in srgb,var(--sao-control-ink) 12%,var(--sao-control-accent) 8%);
-  --sao-switch-thumb:color-mix(in srgb,var(--sao-control-ink) 65%,var(--dsw-alias-bg-base,Canvas));
   --sao-control-sheen:color-mix(in srgb,white 35%,transparent);
   --sao-control-focus:var(--dsw-focus-ring-color,var(--sao-control-edge));
 }
@@ -107,18 +104,22 @@ ${control}${selected}{
 }
 ${control}:active{background-color:var(--sao-control-down)!important}
 ${control}${selected}:active{background-color:var(--sao-control-selected-down)!important}
-/* Keep native compact switch dimensions, off paint and thumb translation.
-   Selected tracks get one concentric stroke, with no lower strip or sheen.
-   A role=switch wrapping a label is intentionally not treated as a tiny track. */
-/* Resolve the current page accent here: root aliases predate the SAO palette. */
+/* Native 36x20 geometry and thumb translation stay with the host. Every safe
+   on/off state gets the same low-contrast concentric edge, never a lower strip.
+   Resolve colors locally so palette updates do not retain root-level aliases. */
 ${nativeTrack}{
+  --sao-control-ink:var(--dsw-alias-label-primary,CanvasText);
+  --sao-control-focus:var(--dsw-focus-ring-color,var(--dsw-alias-brand-primary,Highlight));
+  --sao-switch-stroke:color-mix(in srgb,var(--dsw-alias-label-primary,CanvasText) 12%,transparent);
   --sao-switch-selected:color-mix(in srgb,var(--dsw-alias-brand-primary,Highlight) 92%,black);
   --sao-switch-selected-hover:color-mix(in srgb,var(--dsw-alias-brand-primary,Highlight) 94%,black);
   --sao-switch-selected-down:color-mix(in srgb,var(--dsw-alias-brand-primary,Highlight) 90%,black);
+  border:0!important;border-radius:999px!important;corner-shape:round!important;
+  background-image:none!important;box-shadow:inset 0 0 0 1px var(--sao-switch-stroke)!important;
 }
 ${nativeTrack}${off}{background-color:color-mix(in srgb,var(--sao-control-ink) 25%,var(--dsw-alias-bg-base,Canvas))!important}
-${nativeOn}{background-color:var(--sao-switch-selected)!important;box-shadow:inset 0 0 0 1px var(--sao-switch-stroke)!important}
-${nativeOn}>._thumb_1ik0f_33{background-color:var(--sao-switch-thumb)!important}
+${nativeOn}{background-color:var(--sao-switch-selected)!important}
+${nativeOn}>._thumb_1ik0f_33{background-color:var(--dsw-alias-label-primary-foreground,white)!important}
 @media(hover:hover){
   ${nativeTrack}${off}:hover{background-color:color-mix(in srgb,var(--sao-control-ink) 32%,var(--dsw-alias-bg-base,Canvas))!important}
   ${nativeOn}:hover{background-color:var(--sao-switch-selected-hover)!important}
@@ -128,7 +129,7 @@ ${nativeOn}:active{background-color:var(--sao-switch-selected-down)!important}
 ${input}{accent-color:var(--sao-control-edge)}
 /* Never suppress the host keyboard ring; menu items that only had a focus fill
    receive the same visible ring as switches and inputs. */
-${control}:focus-visible,${conversationControl}:focus-visible,${input}:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--sao-control-focus)!important;outline-offset:2px!important}
+${control}:focus-visible,${nativeTrack}:focus-visible,${conversationControl}:focus-visible,${input}:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--sao-control-focus)!important;outline-offset:2px!important}
 /* Compact pills stay inside the actual header row. Its six-pixel lower
    padding plus the tablist's three-pixel inset separate pills from the header
    edge. The display:contents slot itself cannot provide that spacing. */
@@ -184,12 +185,12 @@ ${question} button:focus-visible,${question} textarea:focus-visible{outline:2px 
    The two edge lights scale down to zero at fully clear/opaque surfaces. */
 ${material}{box-shadow:inset 0 1px 0 color-mix(in srgb,white calc(32% * var(--sao-optical-strength,1)),transparent),inset 0 -1px 0 color-mix(in srgb,var(--sao-control-ink) calc(18% * var(--sao-optical-strength,1)),transparent),inset 0 0 0 1px color-mix(in srgb,var(--sao-control-ink) calc(10% * var(--sao-optical-strength,1)),transparent)!important}
 @media(forced-colors:active){
-  ${control},${conversationControl}{background:Canvas!important;color:CanvasText!important;box-shadow:none!important;outline:1px solid ButtonText!important;outline-offset:-1px!important}
+  ${control},${nativeTrack},${conversationControl}{background:Canvas!important;color:CanvasText!important;box-shadow:none!important;outline:1px solid ButtonText!important;outline-offset:-1px!important}
   ${control}${selected},${conversationControl}${selected}{background:Highlight!important;color:HighlightText!important;outline:2px solid Highlight!important}
   ${nativeOn},${nativeOn}:hover,${nativeOn}:active{background:Highlight!important;color:HighlightText!important;box-shadow:none!important;outline:2px solid Highlight!important}
-  ${nativeTrack}${off}{background-color:Canvas!important}
+  ${nativeTrack}${off},${nativeTrack}${off}:hover,${nativeTrack}${off}:active{background:Canvas!important}
   ${nativeOn}>._thumb_1ik0f_33{background-color:HighlightText!important}
-  ${control}:focus-visible,${conversationControl}:focus-visible,${input}:focus-visible{outline:2px solid Highlight!important;outline-offset:2px!important}
+  ${control}:focus-visible,${nativeTrack}:focus-visible,${conversationControl}:focus-visible,${input}:focus-visible{outline:2px solid Highlight!important;outline-offset:2px!important}
   ${material}{box-shadow:none!important}
   ${conversationTabs}${safe}{background-color:Canvas!important;box-shadow:none!important}
 }

@@ -1,6 +1,6 @@
 # Source and build
 
-The root package is `@local/dsh-sao-link-start` and the standalone market package is `@local/dsh-sao-market`; both use version `1.0.6` and provide the same features.
+The root package is `@local/dsh-sao-link-start` and the standalone market package is `@local/dsh-sao-market`; both use version `1.0.7` and provide the same features.
 
 The prebuilt runtime is included. `index.js` injects `startup.js` in the document head before frontend initialization. `client.js` registers the package with the DSH ModuleLoader and uses the host's React for settings, appearance and model intensity controls.
 
@@ -75,4 +75,4 @@ Conversation header tabs have a transparent group, a 1.5% resting fill, a 13% se
 
 Liquid optics combine a flat center, curved Snell-refraction edges, directional reflections and bounded edge dispersion. Native selected and focus states remain semantic controls above the material. Page-backed windows sample their visible page. Startup background alpha is independent of the streaks; content-derived implementation identities register the active replay runtime, and host HTML injection reads the current script on each request. Light and dark accents have independent saved profiles.
 
-Patch releases increment from 1.0.6; major new features increment to 1.1.0.
+Patch releases increment from 1.0.7; major new features increment to 1.1.0.

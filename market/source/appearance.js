@@ -603,7 +603,9 @@ function applySAOAppearance(ctx, React, builtins) {
     };
     if (preferences.accent) {
       const hex = preferences.accent;
-      declarations.push(`--dsw-alias-brand-primary:${hex}!important;--dsw-alias-state-business-primary:${hex}!important;--dsw-alias-label-on-brand:${luminance(hex)<.179?'#FFFFFF':'#111827'}!important`);
+      // Native primary Buttons read a separate hover token. Keep their state
+      // in the active accent family rather than the host's neutral hover fill.
+      declarations.push(`--dsw-alias-brand-primary:${hex}!important;--dsw-alias-state-business-primary:${hex}!important;--dsw-alias-button-primary-hover:color-mix(in srgb,${hex} 85%,black)!important;--dsw-alias-label-on-brand:${luminance(hex)<.179?'#FFFFFF':'#111827'}!important`);
     }
     if (preferences.surfaceColor) {
       const hex = preferences.surfaceColor, dark = luminance(hex)<.179, lift = '#FFFFFF';
@@ -645,7 +647,7 @@ function applySAOAppearance(ctx, React, builtins) {
     resizeObserver?.disconnect(); adaptiveObserved.clear(); contextCardsObserved.clear(); contextViewportsObserved.clear(); rightPanesObserved.clear();
   }
   // A failed material pass must remain observable without taking down settings.
-  const runtimeState = {build:'sao-1.0.6',passes:0,error:null};
+  const runtimeState = {build:'sao-1.0.7',passes:0,error:null};
   function sync() {
     if (disposed) return;
     announceMode();
